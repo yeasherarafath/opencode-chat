@@ -442,5 +442,8 @@ export function toolHeadline(tool: string, input: Record<string, unknown> | unde
     const todos = Array.isArray(inp.todos) ? inp.todos.length : 0;
     return { verb: "Updated todos", target: "", detail: todos ? `${todos} items` : "", icon: "todo" };
   }
-  return { verb: tool || "Tool", target: file ? baseName(file) : "", detail: "", icon: "tool" };
+  if (t === "skill") {
+    return { verb: "Used skill", target: String(inp.name || inp.skill || ""), detail: "", icon: "tool" };
+  }
+  return { verb: tool || "Tool", target: file ? baseName(file) : String(inp.name || ""), detail: "", icon: "tool" };
 }

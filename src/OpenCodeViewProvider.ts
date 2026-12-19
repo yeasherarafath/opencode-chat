@@ -80,6 +80,17 @@ export class OpenCodeViewProvider implements vscode.WebviewViewProvider {
     });
     this.startAutoFetch();
     this.initialized = true;
+    // Providers finish loading after the server starts, and the model and
+    // agent lists change while they do. Fetch them again once things settle.
+    if (this.isInstalled) {
+      for (const delay of [5000, 15000]) {
+        const t = setTimeout(() => {
+          this.refreshModels(true).catch((e) => this.log(`refreshModels(settle) error: ${e}`));
+          this.refreshAgents(true).catch((e) => this.log(`refreshAgents(settle) error: ${e}`));
+        }, delay);
+        t.unref?.();
+      }
+    }
     this.log("initialize() done");
   }
 

@@ -52,6 +52,9 @@ describe("toolHeadline", () => {
     assert.equal(g.detail, "6 matches");
     assert.equal(toolHeadline("bash", { command: "npm test\nnpm run lint" }).target, "npm test");
   });
+  it("names the skill that was used", () => {
+    assert.deepEqual(toolHeadline("skill", { name: "caveman" }), { verb: "Used skill", target: "caveman", detail: "", icon: "tool" });
+  });
   it("falls back to the tool name", () => {
     assert.equal(toolHeadline("mystery", {}).verb, "mystery");
   });

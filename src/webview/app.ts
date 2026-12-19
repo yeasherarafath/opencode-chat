@@ -4,7 +4,7 @@ declare function acquireVsCodeApi(): VscodeApi;
 const vscode = acquireVsCodeApi();
 
 import {
-  AlertTriangle, Archive, ArrowDown, ArrowUp, Bot, Check, CheckCircle,
+  AlertTriangle, Archive, CircleStop, ArrowDown, ArrowUp, Bot, Check, CheckCircle,
   ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Circle, Copy, Download, Ellipsis, Eye, File,
   FileText, FlaskConical, Bug, Gauge, GitCompare, GitFork, GitPullRequest, Globe, Headphones, History, Image, Info,
   KeyRound, ListTodo, Loader2, MessageSquare, Paperclip, Pencil, Plug, Plus, RefreshCw,
@@ -213,13 +213,16 @@ function renderNumberedCode(code: string, lang: string, parseReadNos: boolean): 
     let no: string = String(autoNo);
     let body = lineHtml;
     if (parseReadNos) {
-      const m = /^\s*(\d+):\s?([\s\S]*)$/.exec(stripTags(lineHtml));
+      // stripTags leaves the text HTML-escaped: decode before highlighting
+      // again, or "<" shows up as "&lt;".
+      const plain = unescapeHtml(stripTags(lineHtml));
+      const m = /^\s*(\d+):\s?([\s\S]*)$/.exec(plain);
       if (m) {
         no = m[1];
         body = highlightCode(m[2], lang);
-      } else if (/^\s*Read file\b/.test(stripTags(lineHtml))) {
+      } else if (/^\s*Read file\b/.test(plain)) {
         const hdr = el("div", { className: "code-read-hdr" });
-        hdr.textContent = stripTags(lineHtml).trim();
+        hdr.textContent = plain.trim();
         wrap.appendChild(hdr);
         continue;
       }
@@ -237,6 +240,10 @@ function renderNumberedCode(code: string, lang: string, parseReadNos: boolean): 
 
 function stripTags(html: string): string {
   return html.replace(/<[^>]*>/g, "");
+}
+
+function unescapeHtml(s: string): string {
+  return s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&amp;/g, "&");
 }
 
 function renderDiffLines(patch: string | undefined, maxLines = 200): HTMLElement | null {
@@ -479,7 +486,8 @@ function filterArtifactPaths(files: string[] | undefined): string[] {
   return files.filter((f) => !isHiddenArtifactPath(f));
 }
 
-const ROUTINE_FINISH = new Set(["stop", "tool-calls", "tool_calls", "end_turn", "unknown"]);
+// "error" is shown by the message's own error card, so it needs no extra marker.
+const ROUTINE_FINISH = new Set(["stop", "tool-calls", "tool_calls", "end_turn", "unknown", "error", "aborted"]);
 
 function fmtDuration(ms: number): string {
   if (ms < 1000) return Math.round(ms) + "ms";
@@ -569,6 +577,9 @@ class App {
   private popKind: "agent" | "model" | "effort" | null = null;
   private popSel = -1;
   private modelsLoading = false;
+  private lastModelsRequest = 0;
+  /** Last send error per session, so the reload that follows doesn't erase it. */
+  private sessionErrors: Map<string, string> = new Map();
   private agentChip!: HTMLButtonElement;
   private jumpBtn!: HTMLButtonElement;
   private recentModels: string[] = (((vscode.getState() as { recentModels?: string[] } | null) || {}).recentModels) || [];
@@ -596,6 +607,12 @@ class App {
   private sessionCost: number | null = null;
   private sessionLoadError = "";
   private pendingSmoothScroll = false;
+  /**
+   * Follow new content. Cleared only when the user scrolls up, so content that
+   * grows between our own scrolls (a finished step, a tall diff) can't unstick it.
+   */
+  private stick = true;
+  private lastAutoScroll = 0;
   private slashMenuEl!: HTMLElement;
   private sessionSearchInput!: HTMLInputElement;
   private sessionListEl!: HTMLElement;
@@ -624,7 +641,7 @@ class App {
 
   constructor() {
     this.root = document.getElementById("root")!;
-    this.overlayEl = el("div", { className: "fixed inset-0 bg-black/50 z-200 flex items-center justify-center backdrop-blur-sm hidden" });
+    this.overlayEl = el("div", { className: "overlay fixed inset-0 bg-black/50 flex items-center justify-center backdrop-blur-sm hidden" });
     console.log("[webview] constructor: initial render");
     this.render();
     console.log("[webview] constructor: setting up listener");
@@ -678,8 +695,12 @@ class App {
     this.chatArea = el("div", { className: "chat-area" });
     this.jumpBtn = el("button", { className: "jump", type: "button", title: "Scroll to the latest message" }) as HTMLButtonElement;
     this.jumpBtn.innerHTML = ArrowDown + "<span>Latest</span>";
-    this.jumpBtn.onclick = () => this.chatArea.scrollTo({ top: this.chatArea.scrollHeight, behavior: "smooth" });
-    this.chatArea.onscroll = () => this.jumpBtn.classList.toggle("show", !this.isAtBottom(160));
+    this.jumpBtn.onclick = () => this.scrollToBottom(true);
+    this.chatArea.onscroll = () => {
+      if (this.isAtBottom(80)) this.stick = true;
+      else if (Date.now() - this.lastAutoScroll > 200) this.stick = false;
+      this.jumpBtn.classList.toggle("show", !this.isAtBottom(160));
+    };
     const body = el("div", { className: "main-body" });
     body.append(this.searchBarEl, this.chatArea, this.jumpBtn);
 
@@ -1083,11 +1104,13 @@ class App {
     this.modelPill.setAttribute("aria-expanded", String(kind === "model"));
     this.variantPill.setAttribute("aria-expanded", String(kind === "effort"));
     if (kind === "model") {
-      // Nothing loaded yet (the server may still be starting): ask again.
-      if (!this.state.models.length) {
-        this.modelsLoading = true;
+      // The server's model list changes while providers load, so fetch a
+      // fresh one whenever the picker opens (at most every few seconds).
+      if (Date.now() - this.lastModelsRequest > 3000) {
+        this.lastModelsRequest = Date.now();
+        this.modelsLoading = !this.state.models.length;
         vscode.postMessage({ type: "refresh-models" });
-        this.renderPop();
+        if (this.modelsLoading) this.renderPop();
       }
       (this.popEl.querySelector("input") as HTMLInputElement | null)?.focus();
     }
@@ -1816,7 +1839,7 @@ class App {
   }
 
   private renderMessages(): void {
-    const wasAtBottom = this.isAtBottom();
+    const wasAtBottom = this.stick || this.isAtBottom();
     const savedScrollTop = this.chatArea.scrollTop;
     this.searchMatches = [];
     this.searchActiveIdx = -1;
@@ -1854,10 +1877,7 @@ class App {
       if (smooth) {
         this.chatArea.scrollTo({ top: this.chatArea.scrollHeight, behavior: "smooth" });
       } else {
-        this.chatArea.scrollTop = this.chatArea.scrollHeight;
-        requestAnimationFrame(() => {
-          this.chatArea.scrollTop = this.chatArea.scrollHeight;
-        });
+        this.snapToBottom();
       }
     } else if (savedScrollTop > 0) {
       this.chatArea.scrollTop = Math.min(savedScrollTop, this.chatArea.scrollHeight);
@@ -1870,19 +1890,28 @@ class App {
   }
 
   private scrollToBottom(smooth: boolean): void {
-    if (!smooth && !this.isAtBottom()) return;
+    if (!smooth && !this.stick) return;
     if (smooth) {
+      this.stick = true;
       this.chatArea.scrollTo({ top: this.chatArea.scrollHeight, behavior: "smooth" });
     } else {
-      const snap = () => { this.chatArea.scrollTop = this.chatArea.scrollHeight; };
-      snap();
-      requestAnimationFrame(snap);
+      this.snapToBottom();
     }
+  }
+
+  private snapToBottom(): void {
+    const snap = () => {
+      this.lastAutoScroll = Date.now();
+      this.chatArea.scrollTop = this.chatArea.scrollHeight;
+      this.jumpBtn?.classList.remove("show");
+    };
+    snap();
+    requestAnimationFrame(snap);
   }
 
   private appendMessageDOM(msg: Msg): void {
     const { role, content, parts, model, time, id: msgId, finish, mode, tokens: msgTokens, cost, error, timeCompleted, agent, summary, path } = msg;
-    if (!content && (!parts || !parts.length)) return;
+    if (!content && (!parts || !parts.length) && !error) return;
     const div = el("div", { className: "msg " + role + " group" });
 
     // bubble-wrap (per ai-chat-with-question.html design)
@@ -2145,6 +2174,16 @@ class App {
         bubble.appendChild(cc);
       }
     }
+    if (error) {
+      const e = error as Record<string, any>;
+      const text = String(e.data?.message || e.message || e.name || "The request failed");
+      const stopped = /abort|interrupt/i.test(String(e.name || "") + " " + text);
+      const card = el("div", { className: stopped ? "error-card stopped" : "error-card", role: stopped ? "status" : "alert" });
+      card.innerHTML = stopped
+        ? `<span class="error-ic">${CircleStop}</span><span>Stopped</span>`
+        : `<span class="error-ic">${AlertTriangle}</span><span>${esc(text)}</span>`;
+      bubble.appendChild(card);
+    }
     // fallback: no parts but content exists (old-style messages)
     if (!foundParts && content && content.trim()) {
       const textEl = el("div", { className: "text" });
@@ -2251,7 +2290,7 @@ class App {
       this.streamingTextEl = el("div", { className: "text streaming-text" });
       this.streamingPartsEl.appendChild(this.streamingTextEl);
     }
-    const wasAtBottom = this.isAtBottom();
+    const wasAtBottom = this.stick;
     this.streamingTextEl.innerHTML = "";
     this.streamingTextEl.appendChild(renderMarkdown(this.streamingContent));
     if (wasAtBottom) this.scrollToBottom(false);
@@ -2279,7 +2318,7 @@ class App {
       this.streamingPartsEl!.appendChild(rc);
       this.streamingReasoningBodyEl = body;
     }
-    const wasAtBottom = this.isAtBottom();
+    const wasAtBottom = this.stick;
     this.streamingReasoningBodyEl.innerHTML = "";
     this.streamingReasoningBodyEl.appendChild(renderMarkdown(this.streamingReasoning));
     if (shouldScroll && wasAtBottom) this.scrollToBottom(false);
@@ -2755,7 +2794,9 @@ class App {
 
     if (!promptText && !fileRefs.length) return;
 
+    if (this.state.currentSessionId) this.sessionErrors.delete(this.state.currentSessionId);
     this.state.messages.push({ role: "user", content: displayText });
+    this.stick = true;
     this.renderMessages();
     this.state.isRunning = true;
     this.updateRunningState();
@@ -2792,6 +2833,7 @@ class App {
     this.setStatus("ready", "Ready");
     this.updateSessionStatus();
     this.updateHeader();
+    this.updateTokenDisplay();
   }
 
   private updateSessionStatus(): void {
@@ -2807,6 +2849,7 @@ class App {
     this.state.messages = [];
     this.state.sessionLoading = true;
     this.pendingSmoothScroll = true;
+    this.stick = true;
     this.setStatus("busy", "Loading...");
     this.updateSessionStatus();
     this.renderMessages();
@@ -2821,6 +2864,7 @@ class App {
     this.sessionCost = null;
     this.sessionLoadError = "";
     this.setStatus("busy", "Refreshing...");
+    this.stick = true;
     this.state.messages = [];
     this.state.sessionLoading = true;
     this.renderMessages();
@@ -2877,6 +2921,7 @@ class App {
           console.log(`[webview] models: got ${this.state.models.length} models, selected=${this.state.selectedModel}`);
           this.modelsLoading = false;
           this.renderModels();
+          if (this.chatArea?.querySelector(".welcome")) this.renderMessages();
           this.updateTokenDisplay();
           if (this.popKind === "model") {
             const q = (this.popEl.querySelector("input") as HTMLInputElement | null)?.value || "";
@@ -2890,6 +2935,7 @@ class App {
           if (!this.state.selectedAgent && this.state.agents.includes("plan")) this.state.selectedAgent = "plan";
           console.log(`[webview] agents: got ${this.state.agents.length} agents`);
           this.renderAgents();
+          if (this.chatArea?.querySelector(".welcome")) this.renderMessages();
           break;
         case "session-loaded":
           this.state.currentSessionId = msg.sessionId as string;
@@ -2962,6 +3008,29 @@ class App {
             const summary = info.summary as Msg["summary"] | undefined;
             return { role, content, parts, model, time, id, finish, mode, parentID, path, tokens, cost, error, timeCompleted, agent, summary };
           });
+          {
+            const sendError = this.sessionErrors.get(this.state.currentSessionId || "");
+            const last = this.state.messages[this.state.messages.length - 1];
+            if (sendError && last && last.role === "user") {
+              this.state.messages.push({ role: "assistant", content: "", error: { message: sendError }, model: this.state.selectedModel, mode: this.state.selectedAgent });
+            }
+          }
+          {
+            // Continue the chat with the agent and model it last used.
+            const lastAi = [...this.state.messages].reverse().find((m) => m.role === "assistant" && (m.mode || m.model));
+            if (lastAi) {
+              if (lastAi.mode && this.state.agents.includes(lastAi.mode) && lastAi.mode !== this.state.selectedAgent) {
+                this.state.selectedAgent = lastAi.mode;
+                this.renderAgents();
+              }
+              const full = lastAi.model ? this.state.models.find((m) => m.endsWith("/" + lastAi.model)) : undefined;
+              if (full && full !== this.state.selectedModel) {
+                this.state.selectedModel = full;
+                this.state.selectedVariant = keepVariant(this.state.selectedVariant, this.state.modelMeta[full]?.variants);
+                this.renderModels();
+              }
+            }
+          }
           console.log(`[webview] session-loaded: id=${this.state.currentSessionId}, messages=${this.state.messages.length}`);
           this.renderMessages();
           this.renderSessionList();
@@ -2994,11 +3063,15 @@ class App {
         case "response-error":
           console.log(`[webview] response-error: ${msg.message}`);
           this.finalizeStreaming();
+          if (this.state.currentSessionId) this.sessionErrors.set(this.state.currentSessionId, String(msg.message || ""));
           if (!this.streamingSaved) {
             this.state.messages.push({
               role: "assistant",
-              content: this.streamingContent || "Error: " + (msg.message as string),
+              content: this.streamingContent,
               parts: this.streamingParts.length ? [...this.streamingParts] : undefined,
+              error: { message: String(msg.message || "The request failed") },
+              model: this.state.selectedModel,
+              mode: this.state.selectedAgent,
             });
             this.renderMessages();
             // mark saved so the following response-end does not also push a fallback msg
@@ -3285,7 +3358,7 @@ class App {
             this.state.messages.push(newMsg);
             this.finalizeStreaming();
             this.appendMessageDOM(newMsg);
-            if (this.isAtBottom()) this.scrollToBottom(false);
+            this.scrollToBottom(false);
           }
           this.updateTokenDisplay();
         } else if (text) {

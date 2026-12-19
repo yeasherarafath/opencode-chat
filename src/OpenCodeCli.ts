@@ -112,7 +112,7 @@ function sessionToInfo(s: Session): SessionInfo {
   };
 }
 
-/** A fresh server lists no models for about a second; retry for up to ~6 s. */
+/** A fresh server lists no models or agents for about a second; retry for up to ~6 s. */
 const MODEL_LIST_ATTEMPTS = 12;
 const MODEL_LIST_RETRY_MS = 500;
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -897,18 +897,30 @@ export class OpenCodeCli {
     }
   }
 
+  /** Agents the user can pick, cached like models and retried while empty. */
   async listAgents(forceRefresh = false): Promise<string[]> {
+    if (!forceRefresh && this.agentsCache && Date.now() - this.agentsCache.ts < this.CACHE_TTL) {
+      return this.agentsCache.data;
+    }
+    let names: string[] = [];
+    for (let attempt = 0; attempt < MODEL_LIST_ATTEMPTS; attempt++) {
+      if (attempt) await wait(MODEL_LIST_RETRY_MS);
+      names = await this.fetchAgents();
+      if (names.length) break;
+      this.log(`listAgents: empty list (attempt ${attempt + 1}/${MODEL_LIST_ATTEMPTS})`);
+    }
+    if (names.length) this.agentsCache = { data: names, ts: Date.now() };
+    return names;
+  }
+
+  private async fetchAgents(): Promise<string[]> {
     try {
-      if (!forceRefresh && this.agentsCache && Date.now() - this.agentsCache.ts < this.CACHE_TTL) {
-        return this.agentsCache.data;
-      }
       if (this.v2) {
         const res = await this.v2.request<{ data: any[] }>("GET", "/api/agent");
         const visible = (res.data ?? []).filter((a) => !a.hidden && a.mode !== "subagent");
         const names = visible.map((a) => a.id as string);
         this.agentMeta = {};
         for (const a of visible) this.agentMeta[a.id] = agentMetaFrom(a);
-        this.agentsCache = { data: names, ts: Date.now() };
         return names;
       }
       if (!this.client) { this.log("listAgents: client is null"); return []; }
@@ -919,7 +931,6 @@ export class OpenCodeCli {
       const names = agents.map((a: { name: string }) => a.name);
       this.agentMeta = {};
       for (const a of agents) this.agentMeta[a.name] = agentMetaFrom(a);
-      this.agentsCache = { data: names, ts: Date.now() };
       return names;
     } catch (e) {
       this.log(`listAgents error: ${e}`);

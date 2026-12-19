@@ -6,6 +6,12 @@ All notable changes to the OpenCode Chat extension are documented here.
 
 - Effort now works: the effort button lists only the levels the selected model supports (for example Low, High, Max) and sends the one you pick. Before, it offered one fixed list for every model, so most choices did nothing, and older opencode servers never received the setting at all.
 - The model list is no longer empty right after the extension starts. A freshly started opencode server reports no models for about a second; the extension now waits for them instead of caching the empty list. Opening the model picker while it is still empty asks for the list again.
+- The model and agent lists refresh a few seconds after start-up and whenever the model picker opens. Right after start-up the server can list models that turn out to be unavailable (for example GitHub Copilot models without a working login), and sending to one failed with "Model unavailable".
+- Errors from a failed request now stay visible in the chat. Before, the chat reloaded right after the error and the message disappeared. Stopping a reply now shows a quiet "Stopped" note instead of an error.
+- The chat keeps following new content while the agent works, so the last steps of a run are no longer hidden below the fold.
+- Opening a chat switches the agent and model buttons to the ones that chat last used.
+- File output in tool details shows `<` and `>` correctly instead of `&lt;` and `&gt;`.
+- Dialogs (changes, providers, export) open above the history panel instead of behind it.
 - The effort button is disabled for models that have no effort levels, and a level is kept when you switch to a model that also has it.
 - New welcome screen with starter prompts for the open file (explain, find bugs, write tests, `/init`), your three most recent chats and the main shortcuts.
 - Agent, model and effort now sit as small buttons in the message box. The agent picker shows each agent's description, and Tab in an empty message box switches agent.
