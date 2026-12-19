@@ -77,7 +77,7 @@ Right-click a file in the editor/explorer to insert it with line number into you
 ### File Search via @ Mention
 Search and include workspace files directly in your chat via @ mention menu.
 
-<img src="media/file-search-by-@-and-include-file-on-chat.png" width="360" alt="File search by @ mention">
+<img src="media/file-search-by-at-and-include-file-on-chat.png" width="360" alt="File search by @ mention">
 
 ### Web GUI in Editor Tab
 OpenCode Web GUI inside your editor — same experience as the desktop app.
