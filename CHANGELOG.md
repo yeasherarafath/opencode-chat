@@ -2,7 +2,7 @@
 
 All notable changes to the OpenCode Chat extension are documented here.
 
-## [Unreleased]
+## [0.3.21] - 2026-12-19
 
 - Effort now works: the effort button lists only the levels the selected model supports (for example Low, High, Max) and sends the one you pick. Before, it offered one fixed list for every model, so most choices did nothing, and older opencode servers never received the setting at all.
 - The model list is no longer empty right after the extension starts. A freshly started opencode server reports no models for about a second; the extension now waits for them instead of caching the empty list. Opening the model picker while it is still empty asks for the list again.
@@ -24,6 +24,8 @@ All notable changes to the OpenCode Chat extension are documented here.
 - The `/` command menu is grouped (Session, Project, Tools) with icons.
 - Subagents and internal agents (explore, general, compaction) no longer appear as agents you can pick.
 - A "Latest" button appears when you scroll up in a long chat.
+
+## [Unreleased]
 
 ## [0.3.20] - 2026-11-08
 
