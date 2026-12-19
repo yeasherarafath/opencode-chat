@@ -568,6 +568,7 @@ class App {
   private popEl!: HTMLElement;
   private popKind: "agent" | "model" | "effort" | null = null;
   private popSel = -1;
+  private modelsLoading = false;
   private agentChip!: HTMLButtonElement;
   private jumpBtn!: HTMLButtonElement;
   private recentModels: string[] = (((vscode.getState() as { recentModels?: string[] } | null) || {}).recentModels) || [];
@@ -1081,7 +1082,15 @@ class App {
     this.agentChip.setAttribute("aria-expanded", String(kind === "agent"));
     this.modelPill.setAttribute("aria-expanded", String(kind === "model"));
     this.variantPill.setAttribute("aria-expanded", String(kind === "effort"));
-    if (kind === "model") (this.popEl.querySelector("input") as HTMLInputElement | null)?.focus();
+    if (kind === "model") {
+      // Nothing loaded yet (the server may still be starting): ask again.
+      if (!this.state.models.length) {
+        this.modelsLoading = true;
+        vscode.postMessage({ type: "refresh-models" });
+        this.renderPop();
+      }
+      (this.popEl.querySelector("input") as HTMLInputElement | null)?.focus();
+    }
   }
 
   private closePop(): void {
@@ -1200,7 +1209,12 @@ class App {
       list.appendChild(el("div", { className: "pgrp label" }, [txt(prov)]));
       for (const m of items) list.appendChild(option(hl(nameOf(m)), { selected: m === this.state.selectedModel, meta: ctxLabel(m), onPick: pick(m) }));
     }
-    if (!list.children.length) list.appendChild(el("div", { className: "list-empty" }, [txt(this.state.models.length ? "No models match" : "No models yet. Add a provider key first.")]));
+    if (!list.children.length) {
+      const msg = this.state.models.length ? "No models match"
+        : this.modelsLoading ? "Loading models\u2026"
+        : "No models found. Add a provider key with /connect, then try again.";
+      list.appendChild(el("div", { className: "list-empty" }, [txt(msg)]));
+    }
     if (this.popSel >= 0) list.querySelectorAll(".opt")[this.popSel]?.classList.add("kb");
     pop.appendChild(list);
     const promo = el("div", { className: "pop-ft gateway-promo" });
@@ -2861,8 +2875,13 @@ class App {
           }
           this.state.selectedVariant = keepVariant(this.state.selectedVariant, this.state.modelMeta[this.state.selectedModel]?.variants);
           console.log(`[webview] models: got ${this.state.models.length} models, selected=${this.state.selectedModel}`);
+          this.modelsLoading = false;
           this.renderModels();
           this.updateTokenDisplay();
+          if (this.popKind === "model") {
+            const q = (this.popEl.querySelector("input") as HTMLInputElement | null)?.value || "";
+            this.renderPop(q);
+          }
           break;
         case "agents":
           this.state.agents = msg.agents as string[];

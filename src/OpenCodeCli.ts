@@ -112,6 +112,11 @@ function sessionToInfo(s: Session): SessionInfo {
   };
 }
 
+/** A fresh server lists no models for about a second; retry for up to ~6 s. */
+const MODEL_LIST_ATTEMPTS = 12;
+const MODEL_LIST_RETRY_MS = 500;
+const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
 export class OpenCodeCli {
   private client: import("@opencode-ai/sdk/client").OpencodeClient | null = null;
   private serverInstance: { url: string; close(): void } | null = null;
@@ -775,11 +780,28 @@ export class OpenCodeCli {
     return this.agentMeta;
   }
 
+  /**
+   * Models from the server, cached for CACHE_TTL. A server that has just
+   * started answers with an empty list for about a second while it loads its
+   * providers, so an empty answer is retried and never cached.
+   */
   async listModels(forceRefresh = false): Promise<string[]> {
+    if (!forceRefresh && this.modelsCache && Date.now() - this.modelsCache.ts < this.CACHE_TTL) {
+      return this.modelsCache.data;
+    }
+    let models: string[] = [];
+    for (let attempt = 0; attempt < MODEL_LIST_ATTEMPTS; attempt++) {
+      if (attempt) await wait(MODEL_LIST_RETRY_MS);
+      models = await this.fetchModels();
+      if (models.length) break;
+      this.log(`listModels: empty list (attempt ${attempt + 1}/${MODEL_LIST_ATTEMPTS})`);
+    }
+    if (models.length) this.modelsCache = { data: models, ts: Date.now() };
+    return models;
+  }
+
+  private async fetchModels(): Promise<string[]> {
     try {
-      if (!forceRefresh && this.modelsCache && Date.now() - this.modelsCache.ts < this.CACHE_TTL) {
-        return this.modelsCache.data;
-      }
       if (!this.client && !this.v2) { this.log("listModels: client is null, attempting reconnect..."); try { await this.ensureServerHealthy(); } catch {} if (!this.client && !this.v2) return []; }
       if (this.v2) {
         const res = await this.v2.request<{ data: any[] }>("GET", "/api/model");
@@ -788,7 +810,6 @@ export class OpenCodeCli {
         this.modelMeta = {};
         for (const m of enabled) this.modelMeta[`${m.providerID}/${m.id}`] = modelMetaFrom(m);
         this.log(`listModels: v2 returning ${models.length} models`);
-        this.modelsCache = { data: models, ts: Date.now() };
         return models;
       }
       const result: any = await this.client!.config.providers();
@@ -831,7 +852,6 @@ export class OpenCodeCli {
         }
       }
       this.log(`listModels: returning ${models.length} models`);
-      this.modelsCache = { data: models, ts: Date.now() };
       return models;
     } catch (e) {
       this.log(`listModels error: ${e}`);

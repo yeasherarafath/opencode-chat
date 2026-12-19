@@ -5,6 +5,7 @@ All notable changes to the OpenCode Chat extension are documented here.
 ## [Unreleased]
 
 - Effort now works: the effort button lists only the levels the selected model supports (for example Low, High, Max) and sends the one you pick. Before, it offered one fixed list for every model, so most choices did nothing, and older opencode servers never received the setting at all.
+- The model list is no longer empty right after the extension starts. A freshly started opencode server reports no models for about a second; the extension now waits for them instead of caching the empty list. Opening the model picker while it is still empty asks for the list again.
 - The effort button is disabled for models that have no effort levels, and a level is kept when you switch to a model that also has it.
 - New welcome screen with starter prompts for the open file (explain, find bugs, write tests, `/init`), your three most recent chats and the main shortcuts.
 - Agent, model and effort now sit as small buttons in the message box. The agent picker shows each agent's description, and Tab in an empty message box switches agent.
