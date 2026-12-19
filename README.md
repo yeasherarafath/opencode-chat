@@ -24,15 +24,40 @@ Compatible with VS Code, VSCodium, Cursor, Windsurf, and any editor supporting t
 
 ## Screenshots
 
+### Welcome
+Starter prompts for the open file, your recent chats and the main shortcuts.
+
+<img src="media/landing.webp" width="360" alt="Welcome screen with starter prompts and recent chats">
+
 ### Chat Interface
-Chat with agent modes, model selection, and streaming responses.
+Compact tool rows with change counts, collapsible reasoning and a context meter in the input box.
 
-![Chat interface](media/chat.webp)
+<img src="media/chat.webp" width="360" alt="Conversation with tool rows, a diff and a code block">
 
-### Session History
-Select old chat to continue or start new chat.
+### Agent at Work
+The header shows when the agent is working, running tools spin, and Send turns into Stop.
 
-![Landing page](media/landing.webp)
+<img src="media/agent-working.webp" width="360" alt="Agent running tools while a reply streams in">
+
+### Chat History
+Search, keyboard navigation and rename, diff, fork or delete on every chat.
+
+<img src="media/history.webp" width="360" alt="Chat history drawer grouped by day">
+
+### Agent, Model and Effort
+Pick the agent, model and effort level right in the input box. Effort lists only the levels the selected model supports.
+
+<img src="media/agent-picker.webp" width="360" alt="Agent picker"> <img src="media/model-picker.webp" width="360" alt="Model picker grouped by provider"> <img src="media/effort-picker.webp" width="360" alt="Effort picker with the levels of the selected model">
+
+### Slash Commands
+Grouped commands with icons and keyboard navigation.
+
+<img src="media/slash-commands.webp" width="360" alt="Slash command menu">
+
+### Follows Your Theme
+Colours come from the active VS Code theme: dark, light and high contrast.
+
+<img src="media/light-theme.webp" width="360" alt="Conversation in a light theme">
 
 ### AI Commit Message
 Generate conventional commit messages from staged/unstaged git diff.
@@ -40,9 +65,9 @@ Generate conventional commit messages from staged/unstaged git diff.
 ![AI Commit Message Generator](media/ai-commit-message-generator.webp)
 
 ### File Attachment
-Attach workspace files via @ mention menu or attachment icon.
+Attach the open file with one click, or any workspace file via the @ menu or the paperclip.
 
-![Easy current file pick](media/easy-current-file-pick.webp)
+<img src="media/easy-current-file-pick.webp" width="360" alt="Open file attached to a message">
 
 ### Right-Click File Mention
 Right-click a file in the editor/explorer to insert it with line number into your message.
@@ -52,7 +77,7 @@ Right-click a file in the editor/explorer to insert it with line number into you
 ### File Search via @ Mention
 Search and include workspace files directly in your chat via @ mention menu.
 
-![File search by @ and include on chat](media/file-search-by-@-and-include-file-on-chat.png)
+<img src="media/file-search-by-@-and-include-file-on-chat.png" width="360" alt="File search by @ mention">
 
 ### Web GUI in Editor Tab
 OpenCode Web GUI inside your editor — same experience as the desktop app.
@@ -73,14 +98,14 @@ All configuration in a settings panel that looks like the OpenCode desktop.
 
 ### Core
 - **Chat UI** — Full conversational interface with streaming responses, markdown rendering, and syntax-highlighted code blocks
-- **Agent Modes** — Switch between agents (Plan, Build, Review, etc.) with one click
+- **Agent Modes** — Pick an agent (Plan, Build or your own) from the input box, or press Tab in an empty box to cycle
 - **Model Selection** — Searchable model picker grouped by provider with key status indicators
-- **Effort Variants** — Choose response effort: Balanced, High, Max, Minimal, Medium, Low
+- **Effort Levels** — Choose how hard the model thinks; the list shows only the levels the selected model supports
 - **Streaming Responses** — Real-time token-by-token streaming with reasoning display
 - **Abort** — Stop running responses instantly at any time
 
 ### Session Management
-- **Session List** — Browse all sessions with time-based grouping (Today / Yesterday / Earlier)
+- **Chat History** — Browse all chats in a drawer grouped by Today / Yesterday / Earlier, with arrow-key navigation
 - **Search Sessions** — Filter sessions by name or content via the search input
 - **Rename** — Rename any session inline
 - **Fork** — Fork a session to branch off a new conversation
@@ -108,11 +133,11 @@ All configuration in a settings panel that looks like the OpenCode desktop.
 - **Markdown Rendering** — Full markdown including tables, lists, headings, code blocks, links, images, and formatting
 - **Code Highlighting** — Built-in syntax highlighting for 40+ languages with copy-to-clipboard
 - **Thinking/Reasoning** — Real-time reasoning display that shows the model's chain-of-thought as it happens, giving you visibility into how the AI arrives at its answers for better understanding
-- **Inline Tool Status** — Task cards showing running and completed tool calls inline
-- **Token & Cost Tracking** — Token usage and cost per message, displayed in the status bar
+- **Inline Tool Status** — One compact row per tool call (Read, Edited +4 −1, Ran npm test) that expands for details
+- **Token & Cost Tracking** — Token usage and cost under each reply, plus a context meter in the input box
 - **File Display** — Inline file content rendering with language labels
 - **Session State Info** — Modal showing CLI status, version, session IDs, model, agent, and more
-- **Dark Theme** — Custom dark design that matches your editor's aesthetics
+- **Theme Aware** — Colours follow the active VS Code theme, including light and high contrast
 - **Responsive Layout** — Adapts to sidebar width with scrollable chat area
 
 ### Provider Management
@@ -128,12 +153,12 @@ Beyond the feature list, here's what makes this extension feel different to use.
 - **Live reasoning stream** — watch the model's chain-of-thought unfold in a collapsible card right next to its answer, token by token.
 - **Streaming that just works** — text flows in as the model generates it, with no flicker, no re-renders, no dropped chunks on busy agents.
 - **Abort anytime** — stop a running response instantly mid-stream. Full control.
-- **Effort presets** — one-click switch between Balanced, High, Max, Minimal, Medium, and Low to trade speed for depth.
+- **Effort levels** — pick the model's own effort levels (for example Low, High, Max) to trade speed for depth.
 
 ### Know what you're spending
-- **Token and cost counter** in the status bar shows you exactly what each session used, with friendly k/M formatting.
+- **Token and cost counter** under each reply, plus a context meter in the input box that shows how full the model's context window is.
 - **Cache-aware totals** — the count respects cached reads and writes, so the number reflects what you actually pay.
-- **Session info modal** — a quick `ⓘ` reveals the CLI version, session IDs, and which model/agent is active.
+- **Session info** — the `…` menu reveals the CLI version, session IDs, and which model/agent is active.
 
 ### Sessions follow you everywhere
 - **Auto-discovery across the opencode ecosystem** — start a chat in the CLI, TUI, or web, and it shows up in the sidebar instantly.
@@ -141,7 +166,7 @@ Beyond the feature list, here's what makes this extension feel different to use.
 - **Today / Yesterday / Earlier grouping** with a quick search box, plus inline Rename, Diff, Fork, Summarize, Delete, and an Export on every row.
 - **One-click export** — any session becomes a portable JSON file with a built-in Save dialog and copy-to-clipboard.
 - **Import any session JSON** — pick a file, the title is read from the JSON, and a new session appears in your list ready to continue.
-- **Open the full web GUI in-editor** — the Globe icon launches the opencode desktop UI in a custom editor tab; same interface as the standalone desktop app. An auth-injecting proxy handles the server's Basic auth behind the scenes so the UI loads without manual login.
+- **Open the full web GUI in-editor** — **Open web GUI** in the `…` menu launches the opencode desktop UI in a custom editor tab; same interface as the standalone desktop app. An auth-injecting proxy handles the server's Basic auth behind the scenes so the UI loads without manual login.
 - **New Chat** — start a fresh conversation in one click from anywhere.
 - **Fork from message** — branch a session from any specific message, not just at the session level.
 
@@ -173,7 +198,7 @@ Beyond the feature list, here's what makes this extension feel different to use.
 
 ### Pick a model and agent without the friction
 - **Searchable model picker** grouped by provider, with a little dot showing whether your API key is set.
-- **One-click agent switching** — flip between Plan, Build, Review, and any custom agent from the toolbar.
+- **One-click agent switching** — flip between Plan, Build and any custom agent from the input box, or press Tab.
 - **Providers panel** — one glance at every configured provider, its key status, and how many models it offers.
 - **Works with any provider** — anything the opencode CLI knows about is available; no provider code lives in the extension.
 
@@ -184,7 +209,7 @@ Beyond the feature list, here's what makes this extension feel different to use.
 - **No webview framework** — vanilla TypeScript + Tailwind means fast load and no framework upgrade churn.
 
 ### Looks like it belongs
-- **Dark theme** — custom dark design that matches your editor's aesthetics. No light-mode flash, no mismatched colors.
+- **Theme aware** — every colour comes from your VS Code theme, so dark, light and high-contrast themes all look native.
 - **Responsive layout** — adapts to any sidebar width with a scrollable chat area. Narrow sidebar? Still works.
 
 ### Local-first privacy
@@ -209,7 +234,7 @@ opencode-chat.cliPath
 
 1. Click the **OpenCode** icon in the activity bar
 2. If the CLI is not found, click **Install OpenCode** to open the install page
-3. Select an agent mode and model from the toolbar
+3. Pick an agent, model and effort level from the buttons in the input box
 4. Type a message and press Enter (or click the send button)
 5. View responses in real-time with streaming text, reasoning, and tool calls
 
@@ -246,12 +271,12 @@ Type `@` in the input to browse and attach workspace files to your message. You 
 
 ### Session Management
 
-- Click the **History** (clock) icon in the header to toggle the session list
-- The header also has a context-aware **Import / Export** icon: when a session is selected it exports that session; when no session is selected it opens the import file picker
-- The **Globe** icon opens the opencode web UI in a custom editor tab
-- Hover over a session to reveal actions: Rename, Diff, Delete
-- Use the search box above the session list to filter by name
-- Click **New Chat** to start a fresh conversation
+- Click the **History** icon in the header to open the chat list; Esc closes it
+- The **…** menu in the header holds Export chat, Import chat, Reload chat, Open web GUI, Providers and Session info
+- Click the chat name in the header to rename it
+- Hover over a chat to reveal actions: Rename (F2), Diff, Fork, Delete (Del)
+- Use the search box at the top of the list to filter by name, then the arrow keys and Enter to open one
+- Click **+** to start a fresh conversation
 - Sessions are grouped by Today, Yesterday, and Earlier
 - Run `/import` from the input box to pick a session JSON file
 - Run `/export` from the input box to export the current session

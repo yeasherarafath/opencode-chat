@@ -19,3 +19,4 @@ dist-test/**
 tests/**
 tsconfig.test.json
 .github/**
+docs/**

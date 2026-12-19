@@ -603,7 +603,7 @@ export class OpenCodeViewProvider implements vscode.WebviewViewProvider {
       if (forceRefresh) this.cli.clearCaches();
       const models = await this.cli.listModels(forceRefresh);
       this.log(`refreshModels: got ${models.length} models`);
-      this.view.webview.postMessage({ type: "models", models });
+      this.view.webview.postMessage({ type: "models", models, meta: this.cli.getModelMeta() });
     } catch (e) {
       this.log(`refreshModels error: ${e}`);
       try { this.view.webview.postMessage({ type: "models", models: [] }); } catch {}
@@ -617,7 +617,7 @@ export class OpenCodeViewProvider implements vscode.WebviewViewProvider {
       if (forceRefresh) this.cli.clearCaches();
       const agents = await this.cli.listAgents(forceRefresh);
       this.log(`refreshAgents: got ${agents.length} agents`);
-      this.view.webview.postMessage({ type: "agents", agents });
+      this.view.webview.postMessage({ type: "agents", agents, meta: this.cli.getAgentMeta() });
     } catch (e) {
       this.log(`refreshAgents error: ${e}`);
       try { this.view.webview.postMessage({ type: "agents", agents: [] }); } catch {}

@@ -4,15 +4,15 @@ declare function acquireVsCodeApi(): VscodeApi;
 const vscode = acquireVsCodeApi();
 
 import {
-  AlertTriangle, Archive, ArrowUp, Bot, Camera, Check, CheckCircle,
-  ChevronDown, ChevronUp, Circle, Clock, Copy, Download, File, GitBranch,
-  GitCompare, GitPullRequest, Globe, Headphones, Image, Info, Lightbulb,
-  Loader2, MessageSquare, Paperclip, Pencil, Play, Plus, RefreshCw,
-  RotateCcw, Settings, Square, Trash2, Upload, User, Video, Wrench, X,
+  AlertTriangle, Archive, ArrowDown, ArrowUp, Bot, Check, CheckCircle,
+  ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Circle, Copy, Download, Ellipsis, Eye, File,
+  FileText, FlaskConical, Bug, Gauge, GitCompare, GitFork, GitPullRequest, Globe, Headphones, History, Image, Info,
+  KeyRound, ListTodo, Loader2, MessageSquare, Paperclip, Pencil, Plug, Plus, RefreshCw,
+  RotateCcw, Search, Shrink, Sparkles, Terminal, Trash2, Upload, Video, Wrench, X,
   XCircle,
 } from "lucide-static";
 import { marked } from "marked";
-import { truncateText, truncateLines, prettyJsonOutput, summarizeToolInput, findQueryHits, normalizePatchFiles, classifyDiffLine, diffLines, parseUnifiedDiff, tokensTotal, contextTokens, formatTokens } from "../ReasoningUtils";
+import { truncateText, truncateLines, prettyJsonOutput, summarizeToolInput, findQueryHits, normalizePatchFiles, classifyDiffLine, diffLines, parseUnifiedDiff, tokensTotal, contextTokens, keepVariant, toolHeadline, type ModelMeta, type AgentMeta, type ToolHeadline } from "../ReasoningUtils";
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, a?: Record<string, string>, c?: (HTMLElement | Text)[]): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -25,6 +25,19 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, a?: Record<string, st
   return e;
 }
 function txt(t: string): Text { return document.createTextNode(t); }
+function iconBtn(icon: string, label: string, onClick: (e: MouseEvent) => void, cls = ""): HTMLButtonElement {
+  const b = el("button", { className: "ib" + (cls ? " " + cls : ""), type: "button", title: label, "aria-label": label }) as HTMLButtonElement;
+  b.innerHTML = icon;
+  b.onclick = onClick;
+  return b;
+}
+/** Compact token count: 950, 12.4k, 200k, 1.2M. */
+function shortTokens(n: number): string {
+  if (n >= 1e6) return +(n / 1e6).toFixed(1) + "M";
+  if (n >= 1000) return +(n / 1000).toFixed(n >= 1e5 ? 0 : 1) + "k";
+  return String(Math.round(n));
+}
+function cap(s: string): string { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
 
 function highlightCode(code: string, lang: string): string {
   const L = (lang || "").toLowerCase().replace(/^\./, "");
@@ -343,7 +356,7 @@ function renderThinkBlock(content: string): HTMLElement {
   const rc = el("div", { className: "reasoning" });
   const hdr = el("div", { className: "reasoning-header" });
   const hdrLeft = el("div", { className: "reasoning-header-left" });
-  hdrLeft.innerHTML = '<span class="icon">' + Lightbulb + '</span> <span class="reasoning-label">Reasoning</span>';
+  hdrLeft.innerHTML = '<span class="icon">' + Sparkles + '</span> <span class="reasoning-label">Thinking</span>';
   hdr.appendChild(hdrLeft);
   const chevron = el("span", { className: "reasoning-chevron open" });
   chevron.innerHTML = ChevronDown;
@@ -418,28 +431,28 @@ function walkTextNodes(root: Node, fn: (node: Text) => void): void {
   }
 }
 
-const SLASH_CMDS = [
-  { cmd: "/agents", desc: "Switch agent" },
-  { cmd: "/compact", desc: "Compact session" },
-  { cmd: "/connect", desc: "Connect provider" },
-  { cmd: "/copy", desc: "Copy session transcript" },
-  { cmd: "/diff", desc: "Open diff viewer" },
-  { cmd: "/editor", desc: "Open editor" },
-  { cmd: "/exit", desc: "Exit" },
-  { cmd: "/export", desc: "Export session transcript" },
-  { cmd: "/fork", desc: "Fork session" },
-  { cmd: "/help", desc: "Show help" },
-  { cmd: "/import", desc: "Import session from JSON/URL" },
-  { cmd: "/init", desc: "Initialize project analysis" },
-  { cmd: "/mcps", desc: "Manage MCP servers" },
-  { cmd: "/review", desc: "Review changes [commit|branch|pr]" },
-  { cmd: "/sessions", desc: "List and switch sessions" },
-  { cmd: "/share", desc: "Share session" },
-  { cmd: "/skills", desc: "Manage skills" },
+// Grouped in display order: the menu's keyboard index follows this order.
+const SLASH_CMDS: { cmd: string; desc: string; group: string; icon: string }[] = [
+  { cmd: "/compact", desc: "Summarize to free up context", group: "Session", icon: Shrink },
+  { cmd: "/fork", desc: "Branch this chat", group: "Session", icon: GitFork },
+  { cmd: "/export", desc: "Save chat as JSON", group: "Session", icon: Download },
+  { cmd: "/import", desc: "Open a chat from JSON or URL", group: "Session", icon: Upload },
+  { cmd: "/copy", desc: "Copy the transcript", group: "Session", icon: Copy },
+  { cmd: "/share", desc: "Share this chat", group: "Session", icon: Globe },
+  { cmd: "/sessions", desc: "List and switch chats", group: "Session", icon: History },
+  { cmd: "/init", desc: "Analyze the project", group: "Project", icon: Terminal },
+  { cmd: "/review", desc: "Review changes [commit|branch|pr]", group: "Project", icon: Eye },
+  { cmd: "/diff", desc: "Open the diff viewer", group: "Project", icon: GitCompare },
+  { cmd: "/agents", desc: "Switch agent", group: "Tools", icon: Bot },
+  { cmd: "/mcps", desc: "Manage MCP servers", group: "Tools", icon: Plug },
+  { cmd: "/skills", desc: "Manage skills", group: "Tools", icon: Sparkles },
+  { cmd: "/connect", desc: "Connect a provider", group: "Tools", icon: KeyRound },
+  { cmd: "/editor", desc: "Open the editor", group: "Tools", icon: Pencil },
+  { cmd: "/help", desc: "Show help", group: "Tools", icon: Info },
+  { cmd: "/exit", desc: "Exit", group: "Tools", icon: X },
 ];
 
 interface Session { id: string; title: string; slug?: string; created_at: string; updated_at: string; message_count?: number }
-const VARIANTS = ["", "high", "max", "minimal", "medium", "low"];
 function fmtTime(ts: number): string {
   const d = new Date(ts);
   const now = new Date();
@@ -464,6 +477,42 @@ function isHiddenArtifactPath(p: string): boolean {
 function filterArtifactPaths(files: string[] | undefined): string[] {
   if (!files || !files.length) return [];
   return files.filter((f) => !isHiddenArtifactPath(f));
+}
+
+const ROUTINE_FINISH = new Set(["stop", "tool-calls", "tool_calls", "end_turn", "unknown"]);
+
+function fmtDuration(ms: number): string {
+  if (ms < 1000) return Math.round(ms) + "ms";
+  const s = Math.round(ms / 1000);
+  return s < 60 ? s + "s" : Math.floor(s / 60) + "m " + (s % 60) + "s";
+}
+
+const TOOL_ICONS: Record<ToolHeadline["icon"], string> = {
+  read: Eye, edit: Pencil, search: Search, shell: Terminal, web: Globe, todo: ListTodo, tool: Wrench,
+};
+
+/** Inner HTML of a compact tool row: icon, verb, target, change counts, status. */
+function toolRowHtml(head: ToolHeadline, status: string, dur: string, adds: number, dels: number, expandable: boolean): string {
+  const st = status === "running" || status === "pending"
+    ? `<span class="st spin">${Loader2}</span>`
+    : status === "error" ? `<span class="st err">${XCircle}</span>`
+    : status === "completed" ? `<span class="st ok">${Check}</span>`
+    : `<span class="st"></span>`;
+  return `<span class="tool-ic">${TOOL_ICONS[head.icon]}</span>` +
+    `<span class="verb">${esc(head.verb)}</span>` +
+    `<span class="target trunc">${esc(head.target)}${head.detail ? ` <span class="detail">${esc(head.detail)}</span>` : ""}</span>` +
+    (adds || dels ? `<span class="stat"><span class="add">+${adds}</span> <span class="del">\u2212${dels}</span></span>` : "") +
+    (dur ? `<span class="dur">${dur}</span>` : "") + st +
+    (expandable ? `<span class="chev">${ChevronRight}</span>` : "");
+}
+
+/** Consecutive tool calls share one bordered group. */
+function appendTool(container: HTMLElement, tc: HTMLElement): void {
+  const last = container.lastElementChild;
+  if (last && last.classList.contains("tool-group")) { last.appendChild(tc); return; }
+  const group = el("div", { className: "tool-group" });
+  group.appendChild(tc);
+  container.appendChild(group);
 }
 
 interface QuestionData {
@@ -495,6 +544,8 @@ interface AppState {
   attachedFiles: string[];
   pendingQuestion: QuestionData | null;
   sessionLoading: boolean;
+  modelMeta: Record<string, ModelMeta>;
+  agentMeta: Record<string, AgentMeta>;
 }
 
 class App {
@@ -503,23 +554,31 @@ class App {
     sessions: [], currentSessionId: null, messages: [],
     models: [], agents: [], selectedModel: "", selectedAgent: "", selectedVariant: "",
     isRunning: false, showSessions: true, sessionCount: 0, sessionFilter: "", workspaceFiles: [], attachedFiles: [], pendingQuestion: null, sessionLoading: false,
+    modelMeta: {}, agentMeta: {},
   };
 
   private root: HTMLElement;
-  private sessionsPanel!: HTMLElement;
+  private historyEl!: HTMLElement;
+  private historyCountEl!: HTMLElement;
+  private historySel = 0;
+  private titleSlot!: HTMLElement;
+  private statusPill!: HTMLElement;
+  private menuEl!: HTMLElement;
+  private menuBtn!: HTMLButtonElement;
+  private popEl!: HTMLElement;
+  private popKind: "agent" | "model" | "effort" | null = null;
+  private popSel = -1;
+  private agentChip!: HTMLButtonElement;
+  private jumpBtn!: HTMLButtonElement;
+  private recentModels: string[] = (((vscode.getState() as { recentModels?: string[] } | null) || {}).recentModels) || [];
   private chatArea!: HTMLElement;
   private inputTextarea!: HTMLTextAreaElement;
   private sendBtn!: HTMLButtonElement;
   private abortBtn!: HTMLButtonElement;
-  private variantPopup!: HTMLElement;
-  private modelPill!: HTMLElement;
-  private modelPopup!: HTMLElement;
-  private variantPill!: HTMLElement;
-  private statusDot!: HTMLElement;
+  private modelPill!: HTMLButtonElement;
+  private variantPill!: HTMLButtonElement;
   private statusText!: HTMLElement;
-  private infoBtn!: HTMLElement;
   private tokenDisplayEl!: HTMLElement;
-  private statusSessionText = "";
   private streamingMsgEl: HTMLElement | null = null;
   private streamingContent = "";
   private streamingReasoning = "";
@@ -539,7 +598,6 @@ class App {
   private slashMenuEl!: HTMLElement;
   private sessionSearchInput!: HTMLInputElement;
   private sessionListEl!: HTMLElement;
-  private ioBtn!: HTMLButtonElement;
   private atMenuEl!: HTMLElement;
   private fileChipsEl!: HTMLElement;
   private activeFile = "";
@@ -578,162 +636,210 @@ class App {
   private render(): void {
     console.log(`[webview] render: isInstalled=${this.state.isInstalled}`);
     this.root.innerHTML = "";
-    if (!this.state.isInstalled) { console.log("[webview] render: showing install screen"); this.renderInstall(); return; }
-    console.log("[webview] render: showing main UI");
+    if (!this.state.isInstalled) { this.renderInstall(); return; }
     this.renderMain();
   }
 
   private renderInstall(): void {
-    this.root.appendChild(el("div", { className: "flex flex-col items-center justify-center h-screen px-8 text-center gap-5" }, [
-      el("h2", { className: "text-headline" }, [txt("OpenCode CLI Required")]),
-      el("p", { className: "text-body text-on-surface-variant max-w-[280px]" }, [txt("Install the opencode CLI to use AI-powered coding assistance.")]),
-      el("button", { className: "bg-primary-container text-on-primary border-none px-6 py-2.5 cursor-pointer text-sm font-medium rounded-md font-ui transition-colors duration-150 hover:opacity-90", id: "install-btn" }, [txt("Install OpenCode")]),
-    ]));
-    document.getElementById("install-btn")!.onclick = () => vscode.postMessage({ type: "install" });
+    const wrap = el("div", { className: "install" });
+    wrap.innerHTML =
+      `<div class="hero-mark">${Terminal}</div>` +
+      `<h1>Install the OpenCode CLI</h1>` +
+      `<p>This sidebar runs the <code>opencode</code> command on your machine. Install it, then reload the window.</p>` +
+      `<pre class="install-cmd">npm install -g opencode-ai</pre>`;
+    const btn = el("button", { className: "btn-primary", id: "install-btn", type: "button" }, [txt("Open install guide")]);
+    btn.onclick = () => vscode.postMessage({ type: "install" });
+    wrap.appendChild(btn);
+    wrap.appendChild(el("p", { className: "install-hint" }, [txt("Installed somewhere else? Set opencode-chat.cliPath in Settings.")]));
+    this.root.appendChild(wrap);
   }
 
   private renderMain(): void {
     const header = this.createHeader();
-    const agentBar = this.createAgentBar();
-    this.sessionsPanel = el("div", { className: "bg-surface-dim border-b border-outline-variant max-h-72 overflow-y-auto shrink-0 hidden" });
-    this.sessionsPanel.classList.remove("hidden");
-    this.sessionSearchInput = el("input", { className: "shrink-0 bg-surface-dim border border-outline-variant mx-2 my-1.5 px-2.5 py-1.5 text-xs rounded-sm outline-none text-on-surface font-ui focus:border-primary-container placeholder:text-on-surface-variant/60", placeholder: "Search chats...", type: "text" }) as HTMLInputElement;
-    this.sessionSearchInput.oninput = () => {
-      this.state.sessionFilter = this.sessionSearchInput.value;
-      this.renderSessionList();
-    };
-    this.sessionListEl = el("div", { className: "session-list" });
-    this.sessionsPanel.append(this.sessionSearchInput, this.sessionListEl);
-    this.searchBarEl = el("div", { className: "flex items-center gap-1.5 px-3 py-1.5 bg-surface-dim border-b border-outline-variant hidden shrink-0" });
-    this.searchInput = el("input", { className: "flex-1 bg-surface-container-lowest border border-outline-variant rounded-sm px-2 py-1 text-xs outline-none text-on-surface font-ui placeholder:text-on-surface-variant/60 focus:border-primary-container", placeholder: "Search messages\u2026", type: "text" }) as HTMLInputElement;
-    const searchClose = el("button", { className: "bg-transparent border-none cursor-pointer text-on-surface-variant p-0.5 text-xs hover:text-on-surface shrink-0", title: "Close search (Escape)" });
-    searchClose.innerHTML = X;
-    searchClose.onclick = () => this.toggleSearch(false);
-    this.searchNavEl = el("span", { className: "text-xs text-on-surface-variant/70 shrink-0 w-10 text-right" });
+    this.historyEl = this.createHistory();
+
+    this.searchBarEl = el("div", { className: "find-bar hidden" });
+    this.searchInput = el("input", { placeholder: "Find in chat", type: "text", "aria-label": "Find in chat" }) as HTMLInputElement;
+    const searchIcon = el("span", { className: "find-ic" });
+    searchIcon.innerHTML = Search;
+    this.searchNavEl = el("span", { className: "find-count" });
     this.searchNavEl.textContent = "0/0";
-    const searchUp = el("button", { className: "bg-transparent border-none cursor-pointer text-on-surface-variant p-0.5 text-xs hover:text-on-surface shrink-0", title: "Previous match" });
-    searchUp.innerHTML = ChevronUp;
-    searchUp.onclick = () => this.searchPrev();
-    const searchDown = el("button", { className: "bg-transparent border-none cursor-pointer text-on-surface-variant p-0.5 text-xs hover:text-on-surface shrink-0", title: "Next match" });
-    searchDown.innerHTML = ChevronDown;
-    searchDown.onclick = () => this.searchNext();
+    const searchUp = iconBtn(ChevronUp, "Previous match", () => this.searchPrev());
+    const searchDown = iconBtn(ChevronDown, "Next match", () => this.searchNext());
+    const searchClose = iconBtn(X, "Close find (Escape)", () => this.toggleSearch(false));
     this.searchInput.oninput = () => this.doSearch(this.searchInput.value);
     this.searchInput.onkeydown = (e) => {
       if (e.key === "Escape") { this.toggleSearch(false); this.inputTextarea.focus(); }
       if (e.key === "Enter") { e.shiftKey ? this.searchPrev() : this.searchNext(); }
     };
-    this.searchBarEl.append(this.searchInput, searchClose, searchUp, searchDown, this.searchNavEl);
+    this.searchBarEl.append(searchIcon, this.searchInput, this.searchNavEl, searchUp, searchDown, searchClose);
 
-    this.chatArea = el("div", { className: "flex-1 overflow-y-auto px-3 pt-6 flex flex-col gap-5 overflow-x-hidden" });
+    this.chatArea = el("div", { className: "chat-area" });
+    this.jumpBtn = el("button", { className: "jump", type: "button", title: "Scroll to the latest message" }) as HTMLButtonElement;
+    this.jumpBtn.innerHTML = ArrowDown + "<span>Latest</span>";
+    this.jumpBtn.onclick = () => this.chatArea.scrollTo({ top: this.chatArea.scrollHeight, behavior: "smooth" });
+    this.chatArea.onscroll = () => this.jumpBtn.classList.toggle("show", !this.isAtBottom(160));
+    const body = el("div", { className: "main-body" });
+    body.append(this.searchBarEl, this.chatArea, this.jumpBtn);
+
     const inputArea = this.createInputArea();
-    const statusBar = this.createStatusBar();
-    this.root.append(header, agentBar, this.sessionsPanel, this.searchBarEl, this.chatArea, inputArea, statusBar, this.overlayEl);
+    this.root.append(header, body, inputArea, this.historyEl, this.overlayEl);
     this.renderMessages();
     this.renderSessionList();
     this.renderModels();
     this.renderAgents();
     // The composer was rebuilt: restore attached files and the open-file chip.
     this.renderFileChips();
+    this.updateHeader();
+    this.updateTokenDisplay();
   }
 
   private createHeader(): HTMLElement {
-    const hdr = el("header", { className: "flex items-center justify-between px-3 h-10 flex-shrink-0 bg-surface-dim border-b border-outline-variant" });
-    const left = el("div", { className: "flex items-center gap-2" });
-    left.appendChild(el("span", { className: "text-body font-semibold text-on-surface" }, [txt("OpenCode")]));
-    left.appendChild(el("span", { className: "text-label text-on-surface-variant/60 self-end mb-px" }, [txt("v" + (this.state.opencodeVersion || "?"))]));
-    hdr.appendChild(left);
-
-    const right = el("div", { className: "flex items-center gap-1" });
-    const histBtn = el("button", { className: "flex items-center gap-1 bg-transparent border-none cursor-pointer text-label text-on-surface-variant px-2 py-1 rounded-sm transition-all duration-150 whitespace-nowrap hover:text-primary hover:bg-hover", title: "History" });
-    histBtn.innerHTML = "<span class='icon'>" + Clock + "</span>";
-    histBtn.onclick = () => { this.state.showSessions = !this.state.showSessions; this.sessionsPanel.classList.toggle("hidden"); };
-    right.appendChild(histBtn);
-    this.ioBtn = el("button", { className: "flex items-center gap-1 bg-transparent border-none cursor-pointer text-label text-on-surface-variant px-2 py-1 rounded-sm transition-all duration-150 whitespace-nowrap hover:text-primary hover:bg-hover", title: "Import session" });
-    this.ioBtn.onclick = () => this.handleIoBtn();
-    this.updateIoBtn();
-    right.appendChild(this.ioBtn);
-    const globeBtn = el("button", { className: "flex items-center gap-1 bg-transparent border-none cursor-pointer text-label text-on-surface-variant px-2 py-1 rounded-sm transition-all duration-150 whitespace-nowrap hover:text-primary hover:bg-hover", title: "Open OpenCode web GUI" });
-    globeBtn.innerHTML = "<span class='icon'>" + Globe + "</span>";
-    globeBtn.onclick = () => { vscode.postMessage({ type: "open-web-gui" }); };
-    right.appendChild(globeBtn);
-    const providersBtn = el("button", { className: "flex items-center gap-1 bg-transparent border-none cursor-pointer text-label text-on-surface-variant px-2 py-1 rounded-sm transition-all duration-150 whitespace-nowrap hover:text-primary hover:bg-hover", title: "Providers" });
-    providersBtn.innerHTML = Settings;
-    providersBtn.onclick = () => {
-      vscode.postMessage({ type: "get-providers" });
-      this.showProvidersModal();
-    };
-    right.appendChild(providersBtn);
-    hdr.appendChild(right);
+    const hdr = el("header", { className: "hdr" });
+    const logo = el("span", { className: "logo", "aria-hidden": "true" });
+    logo.innerHTML = Terminal;
+    this.titleSlot = el("div", { className: "hdr-title" });
+    this.statusPill = el("span", { className: "status ready", role: "status", title: "Ready" });
+    this.statusPill.innerHTML = '<span class="dot"></span><span class="status-text">Ready</span>';
+    this.statusText = this.statusPill.querySelector(".status-text") as HTMLElement;
+    const spacer = el("div", { className: "spacer" });
+    const histBtn = iconBtn(History, "Chat history", () => this.toggleHistory(true));
+    const newBtn = iconBtn(Plus, "New chat", () => this.newSession());
+    this.menuBtn = iconBtn(Ellipsis, "More actions", (e) => { e.stopPropagation(); this.toggleMenu(); });
+    this.menuBtn.setAttribute("aria-haspopup", "menu");
+    this.menuEl = el("div", { className: "menu hidden", role: "menu" });
+    hdr.append(logo, this.titleSlot, this.statusPill, spacer, histBtn, newBtn, this.menuBtn, this.menuEl);
     return hdr;
   }
 
-  private updateIoBtn(): void {
-    if (!this.ioBtn) return;
-    const sid = this.state.currentSessionId;
-    if (sid) {
-      this.ioBtn.innerHTML = "<span class='icon'>" + Download + "</span>";
-      this.ioBtn.title = "Export current session";
-    } else {
-      this.ioBtn.innerHTML = "<span class='icon'>" + Upload + "</span>";
-      this.ioBtn.title = "Import session from JSON/URL";
+  /** Header title: the open chat's name (click to rename) or the product name. */
+  private updateHeader(): void {
+    if (!this.titleSlot) return;
+    this.titleSlot.innerHTML = "";
+    const s = this.state.sessions.find(x => x.id === this.state.currentSessionId);
+    if (!this.state.currentSessionId) {
+      this.titleSlot.appendChild(el("span", { className: "hdr-name", title: "OpenCode " + (this.state.opencodeVersion ? "v" + this.state.opencodeVersion : "") }, [txt("OpenCode")]));
+      return;
     }
-  }
-
-  private handleIoBtn(): void {
-    if (this.state.currentSessionId) {
-      vscode.postMessage({ type: "session-export", sessionId: this.state.currentSessionId });
-    } else {
-      vscode.postMessage({ type: "session-import" });
-    }
-  }
-
-  private createAgentBar(): HTMLElement {
-    const bar = el("div", { className: "flex flex-col gap-1.5 px-3 py-2 bg-surface-dim border-b border-outline-variant shrink-0" });
-    const top = el("div", { className: "flex items-center justify-between px-0.5" });
-    const label = el("span", { className: "text-label text-on-surface-variant flex items-center gap-1 uppercase tracking-wide" });
-    label.innerHTML = "<span class='icon'>" + Bot + "</span> Agent Mode";
-    top.appendChild(label);
-    const newBtn = el("button", { className: "flex items-center gap-1 text-label text-primary bg-primary/10 border-none px-2.5 py-0.5 rounded-full cursor-pointer transition-all duration-150 hover:bg-primary/20" });
-    newBtn.innerHTML = "<span class='icon'>" + Plus + "</span> New Chat";
-    newBtn.onclick = () => this.newSession();
-    top.appendChild(newBtn);
-    const refreshBtn = el("button", { className: "flex items-center gap-1 text-label text-on-surface-variant bg-transparent border-none px-2 py-0.5 rounded-full cursor-pointer transition-all duration-150 hover:text-primary hover:bg-hover", title: "Refresh session" });
-    refreshBtn.innerHTML = "<span class='icon'>" + RefreshCw + "</span>";
-    refreshBtn.onclick = () => this.refreshSession();
-    top.appendChild(refreshBtn);
-    bar.appendChild(top);
-
-    const seg = el("div", { className: "flex gap-0.5 p-0.5 rounded-md bg-surface-container border border-outline-variant overflow-x-auto", "data-part": "agent-segmented" });
-    const ags = this.state.agents.length ? this.state.agents : ["build", "plan", "review"];
-    if (!this.state.selectedAgent && ags.includes("plan")) this.state.selectedAgent = "plan";
-    for (const a of ags) {
-      const pill = el("button", { className: "shrink-0 flex items-center justify-center gap-1 text-label text-on-surface-variant bg-transparent border-none px-2.5 py-1 rounded cursor-pointer transition-all duration-150 whitespace-nowrap hover:text-on-surface" + (a === this.state.selectedAgent ? " active" : ""), "data-agent": a });
-      pill.textContent = a.charAt(0).toUpperCase() + a.slice(1);
-      pill.onclick = () => {
-        this.state.selectedAgent = a;
-        this.state.selectedVariant = "";
-        seg.querySelectorAll("[data-agent]").forEach(p => p.classList.remove("active"));
-        pill.classList.add("active");
-        const vp = document.querySelector("[data-part='variant-pill']");
-        if (vp) vp.innerHTML = "<span class='icon'>" + Settings + "</span> Balanced <span class='arrow' style='font-size:8px'>" + ChevronDown + "</span>";
-        this.variantPopup.querySelectorAll(".variant-opt").forEach(el => el.classList.remove("on"));
+    const title = (s && (s.title || s.slug)) || "New chat";
+    const btn = el("button", { className: "hdr-session", type: "button", title: title + " (click to rename)" });
+    btn.appendChild(el("span", { className: "trunc" }, [txt(title)]));
+    btn.onclick = () => {
+      if (!s) return;
+      const input = el("input", { className: "hdr-rename", value: s.title || "", type: "text", "aria-label": "Chat name" }) as HTMLInputElement;
+      btn.replaceWith(input);
+      input.focus();
+      input.select();
+      let done = false;
+      const save = () => {
+        if (done) return;
+        done = true;
+        const val = input.value.trim();
+        if (val && val !== s.title) {
+          s.title = val;
+          vscode.postMessage({ type: "rename-session", sessionId: s.id, title: val });
+          this.renderSessionList();
+        }
+        this.updateHeader();
       };
-      seg.appendChild(pill);
-    }
-    bar.appendChild(seg);
-    return bar;
+      input.onkeydown = (ev) => {
+        if (ev.key === "Enter") save();
+        if (ev.key === "Escape") { done = true; this.updateHeader(); }
+      };
+      input.onblur = save;
+    };
+    this.titleSlot.appendChild(btn);
   }
 
+  private toggleMenu(open?: boolean): void {
+    const willOpen = open ?? this.menuEl.classList.contains("hidden");
+    this.menuBtn.setAttribute("aria-expanded", String(willOpen));
+    if (!willOpen) { this.menuEl.classList.add("hidden"); return; }
+    this.closePop();
+    this.menuEl.innerHTML = "";
+    const sid = this.state.currentSessionId;
+    const item = (icon: string, label: string, run: () => void) => {
+      const b = el("button", { className: "opt", role: "menuitem", type: "button" });
+      b.innerHTML = `<span class="opt-ic">${icon}</span><span>${esc(label)}</span>`;
+      b.onclick = () => { this.toggleMenu(false); run(); };
+      this.menuEl.appendChild(b);
+    };
+    if (sid) item(Download, "Export chat", () => vscode.postMessage({ type: "session-export", sessionId: sid }));
+    item(Upload, "Import chat", () => vscode.postMessage({ type: "session-import" }));
+    if (sid) item(RefreshCw, "Reload chat", () => this.refreshSession());
+    item(Globe, "Open web GUI", () => vscode.postMessage({ type: "open-web-gui" }));
+    item(KeyRound, "Providers", () => { vscode.postMessage({ type: "get-providers" }); this.showProvidersModal(); });
+    this.menuEl.appendChild(el("hr"));
+    item(Info, "Session info", () => this.showStateModal());
+    this.menuEl.classList.remove("hidden");
+    (this.menuEl.querySelector(".opt") as HTMLElement | null)?.focus();
+  }
 
+  private createHistory(): HTMLElement {
+    const panel = el("aside", { className: "history hidden", "aria-label": "Chat history" });
+    const top = el("div", { className: "hdr" });
+    this.historyCountEl = el("span", { className: "hdr-count" });
+    top.append(
+      iconBtn(ChevronLeft, "Close history", () => this.toggleHistory(false)),
+      el("span", { className: "hdr-name" }, [txt("Chats")]),
+      this.historyCountEl,
+      el("div", { className: "spacer" }),
+      iconBtn(Upload, "Import chat from JSON", () => vscode.postMessage({ type: "session-import" })),
+      iconBtn(Plus, "New chat", () => this.newSession()),
+    );
+    const field = el("label", { className: "search-field" });
+    field.innerHTML = Search;
+    this.sessionSearchInput = el("input", { placeholder: "Search chats", type: "text", "aria-label": "Search chats" }) as HTMLInputElement;
+    this.sessionSearchInput.oninput = () => {
+      this.state.sessionFilter = this.sessionSearchInput.value;
+      this.historySel = 0;
+      this.renderSessionList();
+    };
+    this.sessionSearchInput.onkeydown = (e) => {
+      const rows = this.sessionListEl.querySelectorAll<HTMLElement>(".hrow");
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        if (!rows.length) return;
+        this.historySel = (this.historySel + (e.key === "ArrowDown" ? 1 : rows.length - 1)) % rows.length;
+        rows.forEach((r, i) => r.classList.toggle("kb", i === this.historySel));
+        rows[this.historySel].scrollIntoView({ block: "nearest" });
+      } else if (e.key === "Enter") {
+        rows[this.historySel]?.click();
+      } else if (e.key === "Escape") {
+        this.toggleHistory(false);
+      }
+    };
+    field.append(this.sessionSearchInput, el("kbd", {}, [txt("\u2191\u2193")]));
+    this.sessionListEl = el("div", { className: "history-list" });
+    const foot = el("div", { className: "history-foot" });
+    foot.innerHTML = "<span><kbd>Enter</kbd>open</span><span><kbd>Esc</kbd>close</span>";
+    panel.append(top, field, this.sessionListEl, foot);
+    panel.onkeydown = (e) => { if (e.key === "Escape") this.toggleHistory(false); };
+    return panel;
+  }
 
-
+  private toggleHistory(open?: boolean): void {
+    if (!this.historyEl) return;
+    const willOpen = open ?? this.historyEl.classList.contains("hidden");
+    this.state.showSessions = willOpen;
+    this.historyEl.classList.toggle("hidden", !willOpen);
+    if (willOpen) {
+      this.toggleMenu(false);
+      this.closePop();
+      this.historySel = 0;
+      this.renderSessionList();
+      this.sessionSearchInput.focus();
+    }
+  }
 
   private renderSessionList(): void {
+    if (!this.sessionListEl) return;
     this.sessionListEl.innerHTML = "";
+    if (this.historyCountEl) this.historyCountEl.textContent = this.state.sessions.length ? String(this.state.sessions.length) : "";
     const q = this.state.sessionFilter.toLowerCase();
     const filtered = q ? this.state.sessions.filter(s => (s.title || "").toLowerCase().includes(q)) : this.state.sessions;
     if (!filtered.length) {
-      this.sessionListEl.appendChild(el("div", { className: "text-xs text-on-surface-variant/60 text-center py-5" }, [txt(q ? "No chats match \"" + q + "\"" : "No chats yet")]));
+      this.sessionListEl.appendChild(el("div", { className: "list-empty" }, [txt(q ? "No chats match \u201C" + this.state.sessionFilter + "\u201D" : "No chats yet")]));
       return;
     }
     const now = new Date();
@@ -750,36 +856,39 @@ class App {
       else if (d >= yesterday) groups[1].items.push(s);
       else groups[2].items.push(s);
     }
+    const mark = (t: string) => {
+      const i = q ? t.toLowerCase().indexOf(q) : -1;
+      if (i < 0) return esc(t);
+      return esc(t.slice(0, i)) + '<span class="mark">' + esc(t.slice(i, i + q.length)) + "</span>" + esc(t.slice(i + q.length));
+    };
+    let idx = 0;
     for (const g of groups) {
       if (!g.items.length) continue;
-      const section = el("div", { className: "py-1" });
-      const hdr = el("div", { className: "text-label text-outline uppercase tracking-wider px-3.5 pb-1 pt-1.5 text-xs" }, [txt(g.label)]);
-      section.appendChild(hdr);
+      this.sessionListEl.appendChild(el("div", { className: "grp label" }, [txt(g.label)]));
       for (const s of g.items) {
-        const item = el("div", { className: "flex items-start gap-2.5 px-3 py-2 cursor-pointer text-xs font-ui rounded-sm mx-1.5 my-px relative hover:bg-hover session-item" + (s.id === this.state.currentSessionId ? " active" : "") });
-        item.onclick = () => this.switchSession(s.id);
+        const active = s.id === this.state.currentSessionId;
+        const row = el("div", { className: "hrow" + (active ? " active" : "") + (idx === this.historySel && q ? " kb" : ""), tabindex: "0", role: "button" });
+        idx++;
+        row.onclick = () => { this.toggleHistory(false); if (!active) this.switchSession(s.id); };
+        row.onkeydown = (ev) => {
+          if (ev.key === "Enter" && ev.target === row) row.click();
+          if (ev.key === "F2") { ev.preventDefault(); renameBtn.click(); }
+          if (ev.key === "Delete") { ev.preventDefault(); this.deleteSession(s.id); }
+        };
+        const body = el("div", { className: "hrow-body" });
+        const title = el("div", { className: "t trunc", innerHTML: mark(s.title || "Untitled") });
+        const sub = s.message_count ? s.message_count + " messages" : active ? "Open now" : "";
+        body.appendChild(title);
+        if (sub) body.appendChild(el("div", { className: "d trunc" }, [txt(sub)]));
+        row.appendChild(body);
+        row.appendChild(el("span", { className: "when" }, [txt(fmtTime(new Date(s.updated_at || s.created_at || 0).getTime()))]));
 
-        const icon = el("div", { className: "shrink-0 w-6 h-6 rounded bg-surface-container flex items-center justify-center text-xs text-on-surface-variant" });
-        icon.innerHTML = MessageSquare;
-        item.appendChild(icon);
-
-        const body = el("div", { className: "flex-1 min-w-0" });
-        const topRow = el("div", { className: "flex items-center gap-2" });
-        const title = el("span", { className: "flex-1 overflow-hidden text-ellipsis whitespace-nowrap font-medium text-on-surface text-xs" }, [txt(s.title || "Untitled")]);
-        const ts = el("span", { className: "text-label text-outline whitespace-nowrap shrink-0 text-xs" }, [txt(fmtTime(new Date(s.updated_at || s.created_at || 0).getTime()))]);
-        topRow.append(title, ts);
-        body.appendChild(topRow);
-        const msgCount = s.message_count ? s.message_count + " messages" : "";
-        body.appendChild(el("div", { className: "text-body-sm text-on-surface-variant overflow-hidden text-ellipsis whitespace-nowrap opacity-70" }, [txt(msgCount || s.title || "No messages")]));
-        item.appendChild(body);
-
-        const actions = el("div", { className: "absolute right-2 top-1 bottom-1 flex flex-col justify-between opacity-0 transition-opacity duration-150 [.session-item:hover_&]:opacity-50 [&:hover]:opacity-100" });
-        const renameBtn = el("button", { className: "bg-transparent border-none cursor-pointer text-xs px-1.5 py-0.5 rounded-sm transition-all duration-150 text-on-surface-variant hover:text-primary", title: "Rename" });
-        renameBtn.innerHTML = Pencil;
-        renameBtn.onclick = (e) => {
+        const actions = el("span", { className: "ha" });
+        const renameBtn = iconBtn(Pencil, "Rename (F2)", (e) => {
           e.stopPropagation();
-          const input = el("input", { className: "flex-1 bg-transparent text-on-surface border border-primary-container px-1.5 py-0.5 text-xs rounded-sm outline-none font-ui", value: s.title || "", type: "text" }) as HTMLInputElement;
+          const input = el("input", { className: "hrow-rename", value: s.title || "", type: "text", "aria-label": "Chat name" }) as HTMLInputElement;
           title.replaceWith(input);
+          input.onclick = (ev) => ev.stopPropagation();
           input.focus();
           input.select();
           const save = () => {
@@ -787,143 +896,47 @@ class App {
             if (val && val !== s.title) {
               s.title = val;
               vscode.postMessage({ type: "rename-session", sessionId: s.id, title: val });
+              this.updateHeader();
             }
             this.renderSessionList();
           };
-          input.onkeydown = (ev) => { if (ev.key === "Enter") save(); if (ev.key === "Escape") this.renderSessionList(); };
+          input.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === "Enter") save(); if (ev.key === "Escape") this.renderSessionList(); };
           input.onblur = save;
-        };
-        const diffBtn = el("button", { className: "bg-transparent border-none cursor-pointer text-xs px-1.5 py-0.5 rounded-sm transition-all duration-150 text-on-surface-variant hover:text-primary", title: "View diff" });
-        diffBtn.innerHTML = GitCompare;
-        diffBtn.onclick = (e) => {
+        });
+        const diffBtn = iconBtn(GitCompare, "View changes", (e) => {
           e.stopPropagation();
           vscode.postMessage({ type: "get-session-diff", sessionId: s.id });
           this.showDiffModal(s.id);
-        };
-        const delBtn = el("button", { className: "bg-transparent border-none cursor-pointer text-xs px-1.5 py-0.5 rounded-sm transition-all duration-150 text-on-surface-variant hover:text-error text-error", title: "Delete" });
-        delBtn.innerHTML = Trash2;
-        delBtn.onclick = (e) => { e.stopPropagation(); this.deleteSession(s.id); };
-        actions.append(renameBtn, diffBtn, delBtn);
-        item.appendChild(actions);
-
-        section.appendChild(item);
+        });
+        const forkBtn = iconBtn(GitFork, "Fork chat", (e) => {
+          e.stopPropagation();
+          this.toggleHistory(false);
+          vscode.postMessage({ type: "fork-session", sessionId: s.id });
+        });
+        const delBtn = iconBtn(Trash2, "Delete (Del)", (e) => { e.stopPropagation(); this.deleteSession(s.id); }, "danger");
+        actions.append(renameBtn, diffBtn, forkBtn, delBtn);
+        row.appendChild(actions);
+        this.sessionListEl.appendChild(row);
       }
-      this.sessionListEl.appendChild(section);
     }
   }
 
   private createInputArea(): HTMLElement {
-    const container = el("div", { className: "relative z-30 shrink-0 px-3 pb-3 pt-2 bg-surface-dim" });
-    const inner = el("div", { className: "max-w-2xl mx-auto bg-surface-container-lowest border border-outline-variant rounded-lg transition-all duration-150 focus-within:border-primary-container focus-within:shadow-[0_0_0_1px_var(--primary-container)]" });
+    const container = el("div", { className: "composer-wrap" });
 
-    this.slashMenuEl = el("div", { className: "slash-menu absolute bottom-full left-3 bg-surface-container-low border border-outline-variant rounded-md max-h-64 overflow-y-auto min-w-[220px] shadow-lg z-100 mb-1 hidden" });
-    container.appendChild(this.slashMenuEl);
-    this.atMenuEl = el("div", { className: "at-menu absolute bottom-full border border-outline-variant rounded-md max-h-72 overflow-y-auto z-100 hidden" });
-    container.appendChild(this.atMenuEl);
+    this.slashMenuEl = el("div", { className: "pop slash-menu hidden", role: "listbox", "aria-label": "Commands" });
+    this.atMenuEl = el("div", { className: "pop at-menu hidden", role: "listbox", "aria-label": "Files" });
+    this.popEl = el("div", { className: "pop hidden" });
+    container.append(this.slashMenuEl, this.atMenuEl, this.popEl);
 
-    const inputToolbar = el("div", { className: "flex items-center gap-1 px-2 pt-1.5" });
-    const modelPill = el("button", { className: "flex items-center gap-1 text-label text-on-surface-variant bg-transparent border border-transparent px-2 py-0.5 rounded cursor-pointer transition-all duration-150 hover:bg-hover hover:text-on-surface", title: "Selected model", "data-part": "model-pill" });
-    this.modelPill = modelPill;
-    modelPill.innerHTML = "<span class='icon'>" + Settings + "</span> " + (this.state.selectedModel || "Model") + " <span class='arrow' style='font-size:8px'>" + ChevronDown + "</span>";
-    const modelPopup = el("div", { className: "absolute bottom-full left-0 mb-1 bg-surface-container-low border border-outline-variant rounded-md min-w-[220px] z-100 shadow-lg" });
-    this.modelPopup = modelPopup;
-    modelPopup.style.maxHeight = "260px";
-    modelPopup.style.display = "none";
-    modelPopup.style.overflowY = "auto";
-    const modelSearch = el("input", { className: "bg-surface-container-lowest border-none border-b border-outline-variant text-on-surface px-2 py-1.5 text-xs font-ui outline-none placeholder:text-on-surface-variant/60 w-full", placeholder: "Search models...", type: "text" }) as HTMLInputElement;
-    const modelList = el("div", { className: "" });
-    modelList.style.maxHeight = "180px";
-    modelList.style.overflowY = "auto";
-    // Non-disturbing promo — pinned FIRST in model picker (top, always visible, never cut off)
-    const modelGatewayPromo = el("div", { className: "gateway-promo gateway-promo--model gateway-promo--top" });
-    modelGatewayPromo.innerHTML = '<span style="opacity:.6;font-size:11px">Test keys free \u2192</span> <a style="color:var(--primary);cursor:pointer;font-size:11px;font-weight:500;text-decoration:none">AI API Gateway Checker</a>';
-    const modelPromoLink = modelGatewayPromo.querySelector("a") as HTMLElement;
-    const MODEL_UTM = "https://newisty.com/ai-api-gateway-check?utm_source=opencode_ext&utm_medium=model_picker&utm_campaign=gateway_check";
-    if (modelPromoLink) {
-      modelPromoLink.onclick = (e) => { e.stopPropagation(); vscode.postMessage({ type: "open-external", url: MODEL_UTM }); };
-      modelPromoLink.onmouseenter = () => (modelPromoLink.style.textDecoration = "underline");
-      modelPromoLink.onmouseleave = () => (modelPromoLink.style.textDecoration = "none");
-    }
-    // flex column so promo stays pinned at top, list scrolls below
-    modelPopup.style.display = "none";
-    (modelPopup as HTMLElement).style.display = "none";
-    modelPopup.style.flexDirection = "column";
-    modelPopup.append(modelGatewayPromo, modelSearch, modelList);
-    const renderModelList = (q: string) => {
-      modelList.innerHTML = "";
-      const filtered = q ? this.state.models.filter(m => m.toLowerCase().includes(q)) : this.state.models;
-      const groups: Record<string, string[]> = {};
-      for (const m of filtered) {
-        const slash = m.indexOf("/");
-        const prov = slash > 0 ? m.slice(0, slash) : "other";
-        const name = slash > 0 ? m.slice(slash + 1) : m;
-        if (!groups[prov]) groups[prov] = [];
-        groups[prov].push(m);
-      }
-      for (const [prov, items] of Object.entries(groups)) {
-        const gh = el("div", { className: "px-2 py-1 text-xs font-semibold uppercase text-on-surface-variant/70 tracking-wide bg-surface-container" }, [txt(prov)]);
-        modelList.appendChild(gh);
-        for (const m of items) {
-          const opt = el("div", { className: "model-popup-opt px-3 py-1 text-xs cursor-pointer font-ui transition-colors duration-100 hover:bg-primary/8" + (m === this.state.selectedModel ? " on" : "") }, [txt(m)]);
-          opt.onclick = () => {
-            this.state.selectedModel = m;
-            vscode.postMessage({ type: "update-model", model: m });
-            modelPopup.style.display = "none";
-            modelPill.innerHTML = "<span class='icon'>" + Settings + "</span> " + (m || "Model") + " <span class='arrow' style='font-size:8px'>" + ChevronDown + "</span>";
-          };
-          modelList.appendChild(opt);
-        }
-      }
-      if (!filtered.length) modelList.appendChild(el("div", { className: "px-3 py-1 text-xs text-on-surface-variant/60 cursor-default" }, [txt("No models match")]));
-    };
-    modelPopup.style.display = "none";
-    modelPill.onclick = () => {
-      modelSearch.value = "";
-      renderModelList("");
-      const closed = modelPopup.style.display === "none";
-      modelPopup.style.display = closed ? "block" : "none";
-      if (closed) modelSearch.focus();
-    };
-    modelSearch.oninput = () => renderModelList(modelSearch.value.toLowerCase());
-    modelSearch.onkeydown = (e) => { if (e.key === "Escape") modelPopup.style.display = "none"; };
-    inputToolbar.style.position = "relative";
-    inputToolbar.appendChild(modelPill);
-    inputToolbar.appendChild(modelPopup);
+    const box = el("div", { className: "composer" });
+    this.fileChipsEl = el("div", { className: "attach-row hidden" });
+    box.appendChild(this.fileChipsEl);
 
-    const variantPill = el("button", { className: "flex items-center gap-1 text-label text-on-surface-variant bg-transparent border border-transparent px-2 py-0.5 rounded cursor-pointer transition-all duration-150 hover:bg-hover hover:text-on-surface", title: "Variant", "data-part": "variant-pill" });
-    this.variantPill = variantPill;
-    variantPill.innerHTML = "<span class='icon'>" + Settings + "</span> " + (this.state.selectedVariant || "Balanced") + " <span class='arrow' style='font-size:8px'>" + ChevronDown + "</span>";
-    this.variantPopup = el("div", { className: "absolute bottom-full right-0 mb-1 bg-surface-container-low border border-outline-variant rounded-md min-w-[120px] z-100 shadow-lg" });
-    this.variantPopup.style.display = "none";
-    const variantItems = [{ label: "Balanced", value: "" }, ...VARIANTS.filter(Boolean).map(v => ({ label: v, value: v }))];
-    for (const { label, value } of variantItems) {
-      const opt = el("div", { className: "variant-opt px-3 py-1.5 text-xs cursor-pointer font-ui transition-colors duration-100 capitalize hover:bg-primary/8" + (value === this.state.selectedVariant ? " on" : "") }, [txt(label)]);
-      opt.onclick = () => {
-        this.variantPopup.querySelectorAll(".variant-opt").forEach(el => el.classList.remove("on"));
-        opt.classList.add("on");
-        this.state.selectedVariant = value;
-        this.variantPopup.style.display = "none";
-        variantPill.innerHTML = "<span class='icon'>" + Settings + "</span> " + label + " <span class='arrow' style='font-size:8px'>" + ChevronDown + "</span>";
-      };
-      this.variantPopup.appendChild(opt);
-    }
-    variantPill.onclick = () => {
-      this.variantPopup.style.display = this.variantPopup.style.display === "none" ? "block" : "none";
-    };
-    inputToolbar.appendChild(variantPill);
-    inputToolbar.appendChild(this.variantPopup);
-
-    inner.appendChild(inputToolbar);
-
-    this.fileChipsEl = el("div", { className: "flex items-center gap-1.5 px-3 pt-1.5 hidden" });
-    inner.appendChild(this.fileChipsEl);
-
-    const inputMain = el("div", { className: "flex items-end" });
-    this.inputTextarea = el("textarea", { placeholder: "Ask a question or type /", rows: "1" }) as HTMLTextAreaElement;
-    this.inputTextarea.className = "flex-1 bg-transparent text-on-surface border-none px-3.5 py-2.5 resize-none text-body min-h-[40px] max-h-[140px] outline-none leading-relaxed placeholder:text-on-surface-variant/50";
+    this.inputTextarea = el("textarea", { placeholder: "Ask anything \u00B7 / for commands, @ for files", rows: "1", "aria-label": "Message" }) as HTMLTextAreaElement;
     this.inputTextarea.oninput = () => {
-      this.inputTextarea.style.height = "";
-      this.inputTextarea.style.height = Math.min(this.inputTextarea.scrollHeight, 140) + "px";
+      this.autosizeInput();
+      this.sendBtn.disabled = !this.inputTextarea.value.trim();
       this.handleSlashInput();
       this.handleAtInput();
     };
@@ -942,51 +955,268 @@ class App {
           return;
         }
       }
-      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); this.send(); }
-      if (e.key === "Escape") { this.hideSlashMenu(); this.hideAtMenu(); }
       const inSlash = !this.slashMenuEl.classList.contains("hidden");
-      const inAt = !this.atMenuEl.classList.contains("hidden");
-      if (e.key === "ArrowDown" && inSlash) {
-        e.preventDefault(); this.slashIdx = Math.min(this.slashIdx + 1, this.filteredSlash.length - 1);
-        this.renderSlashMenu();
+      if (inSlash && this.filteredSlash.length) {
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          e.preventDefault();
+          const n = this.filteredSlash.length;
+          this.slashIdx = (this.slashIdx + (e.key === "ArrowDown" ? 1 : n - 1)) % n;
+          this.renderSlashMenu();
+          return;
+        }
+        if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
+          e.preventDefault();
+          this.selectSlash(this.filteredSlash[this.slashIdx].cmd);
+          return;
+        }
       }
-      if (e.key === "ArrowUp" && inSlash) {
-        e.preventDefault(); this.slashIdx = Math.max(this.slashIdx - 1, 0);
-        this.renderSlashMenu();
-      }
-      if (e.key === "Enter" && !e.shiftKey && inSlash && this.filteredSlash[this.slashIdx]) {
+      if (e.key === "Escape") { this.hideSlashMenu(); this.hideAtMenu(); this.closePop(); return; }
+      // Tab in an empty box cycles the agent, like the opencode TUI.
+      if (e.key === "Tab" && !e.shiftKey && !this.inputTextarea.value) {
         e.preventDefault();
-        this.selectSlash(this.filteredSlash[this.slashIdx].cmd);
+        this.cycleAgent();
+        return;
+      }
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); this.send(); }
+    };
+    box.appendChild(this.inputTextarea);
+
+    const row = el("div", { className: "c-row" });
+    this.agentChip = el("button", { className: "chip", type: "button", "aria-haspopup": "listbox", title: "Agent (Tab in an empty box to cycle)" }) as HTMLButtonElement;
+    this.agentChip.onclick = (e) => { e.stopPropagation(); this.togglePop("agent"); };
+    this.modelPill = el("button", { className: "chip", type: "button", "aria-haspopup": "listbox", "data-part": "model-pill" }) as HTMLButtonElement;
+    this.modelPill.onclick = (e) => { e.stopPropagation(); this.togglePop("model"); };
+    this.variantPill = el("button", { className: "chip", type: "button", "aria-haspopup": "listbox", "data-part": "variant-pill" }) as HTMLButtonElement;
+    this.variantPill.onclick = (e) => { e.stopPropagation(); this.togglePop("effort"); };
+    this.tokenDisplayEl = el("span", { className: "ctx hidden" });
+    const attachBtn = iconBtn(Paperclip, "Attach file", () => vscode.postMessage({ type: "show-file-picker" }));
+    this.abortBtn = el("button", { className: "send stop", type: "button", title: "Stop", "aria-label": "Stop", style: "display:none" }) as HTMLButtonElement;
+    this.abortBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="3" fill="currentColor"/></svg>';
+    this.abortBtn.onclick = () => vscode.postMessage({ type: "abort" });
+    this.sendBtn = el("button", { className: "send", type: "button", title: "Send (Enter)", "aria-label": "Send" }) as HTMLButtonElement;
+    this.sendBtn.innerHTML = ArrowUp;
+    this.sendBtn.disabled = true;
+    this.sendBtn.onclick = () => this.send();
+    row.append(this.agentChip, this.modelPill, this.variantPill, el("div", { className: "spacer" }), this.tokenDisplayEl, attachBtn, this.abortBtn, this.sendBtn);
+    box.appendChild(row);
+    container.appendChild(box);
+    return container;
+  }
+
+  private autosizeInput(): void {
+    this.inputTextarea.style.height = "";
+    this.inputTextarea.style.height = Math.min(this.inputTextarea.scrollHeight, 160) + "px";
+  }
+
+  /** Put text in the message box (welcome suggestions, revert) and focus it. */
+  private fillInput(text: string): void {
+    this.inputTextarea.value = text;
+    this.autosizeInput();
+    this.sendBtn.disabled = !text.trim();
+    this.inputTextarea.focus();
+    this.inputTextarea.selectionStart = this.inputTextarea.selectionEnd = text.length;
+  }
+
+  private sortedAgents(): string[] {
+    const defaultOrder = ["build", "plan"];
+    const ags = this.state.agents.length ? this.state.agents : ["build", "plan"];
+    return [...ags].sort((a, b) => {
+      const ia = defaultOrder.indexOf(a);
+      const ib = defaultOrder.indexOf(b);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return 0;
+    });
+  }
+
+  private agentColor(name: string): string {
+    const custom = this.state.agentMeta[name]?.color;
+    if (custom) return custom;
+    if (name === "build") return "var(--agent-build)";
+    if (name === "plan") return "var(--agent-plan)";
+    const palette = ["var(--agent-3)", "var(--agent-4)", "var(--agent-5)", "var(--agent-6)"];
+    let h = 0;
+    for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    return palette[h % palette.length];
+  }
+
+  private selectAgent(name: string): void {
+    this.state.selectedAgent = name;
+    this.renderAgents();
+    if (!this.state.messages.length) this.renderMessages();
+  }
+
+  private cycleAgent(): void {
+    const ags = this.sortedAgents();
+    if (!ags.length) return;
+    const i = ags.indexOf(this.state.selectedAgent);
+    this.selectAgent(ags[(i + 1) % ags.length]);
+  }
+
+  private selectModel(model: string): void {
+    this.state.selectedModel = model;
+    this.state.selectedVariant = keepVariant(this.state.selectedVariant, this.state.modelMeta[model]?.variants);
+    vscode.postMessage({ type: "update-model", model });
+    this.recentModels = [model, ...this.recentModels.filter((m) => m !== model)].slice(0, 3);
+    vscode.setState({ ...(vscode.getState() as object || {}), recentModels: this.recentModels });
+    this.renderModels();
+    this.updateTokenDisplay();
+    if (!this.state.messages.length) this.renderMessages();
+  }
+
+  private togglePop(kind: "agent" | "model" | "effort"): void {
+    if (this.popKind === kind) { this.closePop(); return; }
+    this.toggleMenu(false);
+    this.hideSlashMenu();
+    this.hideAtMenu();
+    this.popKind = kind;
+    this.popSel = -1;
+    this.renderPop();
+    this.popEl.classList.remove("hidden");
+    this.popEl.classList.toggle("narrow", kind !== "model");
+    this.agentChip.classList.toggle("open", kind === "agent");
+    this.modelPill.classList.toggle("open", kind === "model");
+    this.variantPill.classList.toggle("open", kind === "effort");
+    this.agentChip.setAttribute("aria-expanded", String(kind === "agent"));
+    this.modelPill.setAttribute("aria-expanded", String(kind === "model"));
+    this.variantPill.setAttribute("aria-expanded", String(kind === "effort"));
+    if (kind === "model") (this.popEl.querySelector("input") as HTMLInputElement | null)?.focus();
+  }
+
+  private closePop(): void {
+    if (!this.popEl) return;
+    this.popKind = null;
+    this.popEl.classList.add("hidden");
+    for (const c of [this.agentChip, this.modelPill, this.variantPill]) {
+      if (!c) continue;
+      c.classList.remove("open");
+      c.setAttribute("aria-expanded", "false");
+    }
+  }
+
+  private renderPop(query = ""): void {
+    const pop = this.popEl;
+    pop.innerHTML = "";
+    const option = (label: string, opts: { selected: boolean; desc?: string; dot?: string; meta?: string; dim?: boolean; onPick: () => void }) => {
+      const b = el("button", { className: "opt" + (opts.selected ? " sel" : "") + (opts.desc ? " tall" : "") + (opts.dim ? " dim" : ""), role: "option", type: "button", "aria-selected": String(opts.selected) });
+      let html = opts.dot ? `<span class="dot" style="background:${opts.dot}"></span>` : "";
+      html += `<span class="opt-main"><span class="opt-label">${label}</span>${opts.desc ? `<span class="desc">${esc(opts.desc)}</span>` : ""}</span>`;
+      if (opts.meta) html += `<span class="opt-meta">${esc(opts.meta)}</span>`;
+      html += `<span class="chk">${opts.selected ? Check : ""}</span>`;
+      b.innerHTML = html;
+      b.onclick = (e) => { e.stopPropagation(); opts.onPick(); this.closePop(); this.inputTextarea.focus(); };
+      return b;
+    };
+    const head = (title: string, hint = "") => {
+      const h = el("div", { className: "pop-hd" });
+      h.innerHTML = `<span class="label">${title}</span>${hint}`;
+      return h;
+    };
+
+    if (this.popKind === "agent") {
+      pop.appendChild(head("Agent", '<span class="hint"><kbd>Tab</kbd>cycle</span>'));
+      const list = el("div", { className: "pop-list" });
+      for (const a of this.sortedAgents()) {
+        list.appendChild(option(esc(cap(a)), {
+          selected: a === this.state.selectedAgent,
+          desc: this.state.agentMeta[a]?.description,
+          dot: this.agentColor(a),
+          onPick: () => this.selectAgent(a),
+        }));
+      }
+      pop.appendChild(list);
+      return;
+    }
+
+    if (this.popKind === "effort") {
+      const variants = this.state.modelMeta[this.state.selectedModel]?.variants || [];
+      pop.appendChild(head("Effort"));
+      const list = el("div", { className: "pop-list" });
+      list.appendChild(option("Default", { selected: !this.state.selectedVariant, desc: "The model's normal setting", onPick: () => this.selectVariant("") }));
+      for (const v of variants) {
+        list.appendChild(option(esc(cap(v)), { selected: v === this.state.selectedVariant, onPick: () => this.selectVariant(v) }));
+      }
+      pop.appendChild(list);
+      return;
+    }
+
+    // model picker
+    const field = el("label", { className: "pop-search" });
+    field.innerHTML = Search;
+    const input = el("input", { placeholder: "Search models", type: "text", "aria-label": "Search models", value: query }) as HTMLInputElement;
+    input.onclick = (e) => e.stopPropagation();
+    input.oninput = () => {
+      this.popSel = input.value ? 0 : -1;
+      this.renderPop(input.value);
+      const again = this.popEl.querySelector("input") as HTMLInputElement | null;
+      if (again) { again.focus(); again.selectionStart = again.selectionEnd = again.value.length; }
+    };
+    input.onkeydown = (e) => {
+      const opts = this.popEl.querySelectorAll<HTMLElement>(".pop-list .opt");
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        if (!opts.length) return;
+        const down = e.key === "ArrowDown";
+        this.popSel = this.popSel < 0 ? (down ? 0 : opts.length - 1) : (this.popSel + (down ? 1 : opts.length - 1)) % opts.length;
+        opts.forEach((o, i) => o.classList.toggle("kb", i === this.popSel));
+        opts[this.popSel]?.scrollIntoView({ block: "nearest" });
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        opts[Math.max(this.popSel, 0)]?.click();
+      } else if (e.key === "Escape") {
+        this.closePop();
+        this.inputTextarea.focus();
       }
     };
-    inputMain.appendChild(this.inputTextarea);
-    inner.appendChild(inputMain);
+    field.appendChild(input);
+    pop.appendChild(field);
+    const list = el("div", { className: "pop-list" });
+    const q = query.trim().toLowerCase();
+    const ctxLabel = (m: string) => {
+      const c = this.state.modelMeta[m]?.context;
+      return c ? shortTokens(c) : "";
+    };
+    const pick = (m: string) => () => this.selectModel(m);
+    const nameOf = (m: string) => { const i = m.indexOf("/"); return i > 0 ? m.slice(i + 1) : m; };
+    const provOf = (m: string) => { const i = m.indexOf("/"); return i > 0 ? m.slice(0, i) : "other"; };
+    const hl = (t: string) => {
+      const i = q ? t.toLowerCase().indexOf(q) : -1;
+      return i < 0 ? esc(t) : esc(t.slice(0, i)) + '<span class="mark">' + esc(t.slice(i, i + q.length)) + "</span>" + esc(t.slice(i + q.length));
+    };
+    if (!q) {
+      const recent = this.recentModels.filter((m) => this.state.models.includes(m));
+      if (recent.length) {
+        list.appendChild(el("div", { className: "pgrp label" }, [txt("Recent")]));
+        for (const m of recent) list.appendChild(option(esc(nameOf(m)) + ` <span class="muted">\u00B7 ${esc(provOf(m))}</span>`, { selected: m === this.state.selectedModel, meta: ctxLabel(m), onPick: pick(m) }));
+      }
+    }
+    const groups: Record<string, string[]> = {};
+    for (const m of this.state.models) {
+      if (q && !m.toLowerCase().includes(q)) continue;
+      (groups[provOf(m)] ||= []).push(m);
+    }
+    for (const [prov, items] of Object.entries(groups)) {
+      list.appendChild(el("div", { className: "pgrp label" }, [txt(prov)]));
+      for (const m of items) list.appendChild(option(hl(nameOf(m)), { selected: m === this.state.selectedModel, meta: ctxLabel(m), onPick: pick(m) }));
+    }
+    if (!list.children.length) list.appendChild(el("div", { className: "list-empty" }, [txt(this.state.models.length ? "No models match" : "No models yet. Add a provider key first.")]));
+    if (this.popSel >= 0) list.querySelectorAll(".opt")[this.popSel]?.classList.add("kb");
+    pop.appendChild(list);
+    const promo = el("div", { className: "pop-ft gateway-promo" });
+    promo.innerHTML = '<span>Test API keys free</span><a href="#">AI API Gateway Checker</a>';
+    const link = promo.querySelector("a") as HTMLElement;
+    link.onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      vscode.postMessage({ type: "open-external", url: "https://newisty.com/ai-api-gateway-check?utm_source=opencode_ext&utm_medium=model_picker&utm_campaign=gateway_check" });
+    };
+    pop.appendChild(promo);
+  }
 
-    const footer = el("div", { className: "flex items-center justify-between px-2 pb-1.5" });
-    const left = el("div", { className: "flex items-center gap-0.5" });
-    const attachBtn = el("button", { className: "bg-transparent border-none cursor-pointer text-on-surface-variant p-1 rounded-sm transition-all duration-150 flex items-center justify-center hover:text-primary hover:bg-hover", title: "Attach file" });
-    attachBtn.innerHTML = "<span class='icon'>" + Paperclip + "</span>";
-    attachBtn.onclick = () => vscode.postMessage({ type: "show-file-picker" });
-    left.appendChild(attachBtn);
-    footer.appendChild(left);
-
-    const right = el("div", { className: "flex gap-1 items-center" });
-    const actions = el("div", { className: "flex gap-1 items-center" });
-    this.abortBtn = el("button", { className: "w-7 h-7 rounded-md bg-transparent text-error border border-error cursor-pointer flex items-center justify-center transition-all duration-150 text-sm hover:bg-error/10", style: "display:none", title: "Abort" });
-    this.abortBtn.innerHTML = Square;
-    this.abortBtn.onclick = () => vscode.postMessage({ type: "abort" });
-    actions.appendChild(this.abortBtn);
-
-    this.sendBtn = el("button", { className: "w-7 h-7 rounded-md bg-primary-container text-on-primary border-none cursor-pointer flex items-center justify-center transition-all duration-150 hover:opacity-90", title: "Send" });
-    this.sendBtn.innerHTML = "<span class='icon'>" + ArrowUp + "</span>";
-    this.sendBtn.onclick = () => this.send();
-    actions.appendChild(this.sendBtn);
-    right.appendChild(actions);
-    footer.appendChild(right);
-
-    inner.appendChild(footer);
-    container.appendChild(inner);
-    return container;
+  private selectVariant(v: string): void {
+    this.state.selectedVariant = v;
+    this.renderModels();
   }
 
   private handleSlashInput(): void {
@@ -995,6 +1225,7 @@ class App {
     if (cursor === 1 && val.startsWith("/")) {
       this.filteredSlash = [...SLASH_CMDS];
       this.slashIdx = 0;
+      this.closePop();
       this.renderSlashMenu();
       this.slashMenuEl.classList.remove("hidden");
     } else if (val.startsWith("/") && cursor > 1) {
@@ -1014,19 +1245,36 @@ class App {
 
   private renderSlashMenu(): void {
     this.slashMenuEl.innerHTML = "";
-    for (let i = 0; i < this.filteredSlash.length; i++) {
-      const s = this.filteredSlash[i];
-      const item = el("div", { className: "item" + (i === this.slashIdx ? " selected" : "") });
-      item.innerHTML = `<div class="cmd">${s.cmd}</div><div class="desc">${s.desc}</div>`;
+    const list = el("div", { className: "pop-list" });
+    const typed = this.inputTextarea.value.slice(0, this.inputTextarea.selectionStart).toLowerCase();
+    let group = "";
+    this.filteredSlash.forEach((s, i) => {
+      if (s.group !== group) {
+        group = s.group;
+        list.appendChild(el("div", { className: "pgrp label" }, [txt(group)]));
+      }
+      const sel = i === this.slashIdx;
+      const item = el("button", { className: "opt" + (sel ? " sel" : ""), role: "option", type: "button", "aria-selected": String(sel) });
+      const name = typed.length > 1 && s.cmd.startsWith(typed)
+        ? `<span class="mark">${esc(s.cmd.slice(0, typed.length))}</span>${esc(s.cmd.slice(typed.length))}`
+        : esc(s.cmd);
+      item.innerHTML = `<span class="opt-ic">${s.icon}</span><span class="cmd">${name}</span><span class="desc trunc">${esc(s.desc)}</span>` + (sel ? "<kbd>\u21B5</kbd>" : "");
+      item.onmousedown = (ev) => ev.preventDefault();
       item.onclick = () => this.selectSlash(s.cmd);
-      this.slashMenuEl.appendChild(item);
-    }
+      list.appendChild(item);
+    });
+    this.slashMenuEl.appendChild(list);
+    const foot = el("div", { className: "pop-ft" });
+    foot.innerHTML = "<span><kbd>\u2191\u2193</kbd>move</span><span><kbd>Enter</kbd>pick</span><span><kbd>Esc</kbd>close</span>";
+    this.slashMenuEl.appendChild(foot);
+    list.querySelector(".opt.sel")?.scrollIntoView({ block: "nearest" });
   }
 
   private selectSlash(cmd: string): void {
     this.inputTextarea.value = cmd + " ";
     this.inputTextarea.focus();
     this.inputTextarea.selectionStart = this.inputTextarea.selectionEnd = cmd.length + 1;
+    this.sendBtn.disabled = false;
     this.hideSlashMenu();
   }
 
@@ -1194,22 +1442,11 @@ class App {
     this.atMenuEl.appendChild(browse);
   }
 
-  private createStatusBar(): HTMLElement {
-    const bar = el("div", { className: "status-bar flex items-center gap-1.5 px-3 py-1 text-label text-on-surface-variant border-t border-outline-variant shrink-0 overflow-hidden" });
-
-    this.infoBtn = el("button", { className: "bg-transparent border-none text-on-surface-variant cursor-pointer text-sm p-0 leading-none transition-colors duration-150 hover:text-on-surface shrink-0", title: "Show session state" }, [txt("ⓘ")]);
-    this.infoBtn.onclick = () => this.showStateModal();
-
-    this.statusDot = el("span", { className: "dot w-1.5 h-1.5 rounded-full shrink-0 ready" });
-    this.statusText = el("span", { style: "flex:1", className: "truncate" }, [txt("Ready")]);
-    this.tokenDisplayEl = el("span", { className: "shrink-0 text-xs text-on-surface-variant/60 hidden" });
-    bar.append(this.infoBtn, this.statusDot, this.statusText, this.tokenDisplayEl);
-    return bar;
-  }
-
   private setStatus(state: "ready" | "busy" | "error", text: string): void {
-    this.statusDot.className = "w-1.5 h-1.5 rounded-full shrink-0 " + state;
-    this.statusText.textContent = text + (this.statusSessionText ? " \u00B7 " + this.statusSessionText : "");
+    if (!this.statusPill) return;
+    this.statusPill.className = "status " + state;
+    this.statusPill.title = text;
+    this.statusText.textContent = state === "busy" ? "Working" : state === "error" ? "Error" : text === "Aborted" ? "Stopped" : "Ready";
   }
 
   private computeTokenTotal(): { tokens: number; cost: number } {
@@ -1257,18 +1494,28 @@ class App {
   }
 
   private updateTokenDisplay(): void {
+    if (!this.tokenDisplayEl) return;
     const { tokens, cost } = this.computeTokenTotal();
     if (!tokens && !cost) {
       this.tokenDisplayEl.classList.add("hidden");
       return;
     }
     this.tokenDisplayEl.classList.remove("hidden");
-    const parts: string[] = [];
-    if (tokens) {
-      parts.push(formatTokens(tokens));
+    const limit = this.state.modelMeta[this.state.selectedModel]?.context || 0;
+    const costText = cost ? " \u00B7 $" + cost.toFixed(4) : "";
+    if (tokens && limit) {
+      const pct = Math.min(100, Math.round((tokens / limit) * 100));
+      const circ = 2 * Math.PI * 8;
+      const dash = (circ * pct) / 100;
+      this.tokenDisplayEl.innerHTML =
+        `<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8" class="ring-bg"/>` +
+        `<circle cx="10" cy="10" r="8" class="ring-fg${pct >= 80 ? " hot" : ""}" stroke-dasharray="${dash.toFixed(1)} ${circ.toFixed(1)}" transform="rotate(-90 10 10)"/></svg>` +
+        `<span>${pct}%</span>`;
+      this.tokenDisplayEl.title = `Context: ${shortTokens(tokens)} of ${shortTokens(limit)} tokens used${costText}`;
+    } else {
+      this.tokenDisplayEl.innerHTML = `<span>${tokens ? shortTokens(tokens) : "$" + cost.toFixed(4)}</span>`;
+      this.tokenDisplayEl.title = (tokens ? `Context: ${shortTokens(tokens)} tokens` : "Cost") + costText;
     }
-    if (cost) parts.push("$" + cost.toFixed(4));
-    this.tokenDisplayEl.textContent = " \u00B7 " + parts.join(" \u00B7 ");
   }
 
   private showDiffModal(sessionId: string): void {
@@ -1486,17 +1733,80 @@ class App {
     document.addEventListener("keydown", onKey);
   }
 
+  private assistantLabel(model: string, agentName: string, time?: number, timeCompleted?: number, finish?: string): string {
+    const name = model ? (model.includes("/") ? model.slice(model.indexOf("/") + 1) : model) : "OpenCode";
+    const bits: string[] = [];
+    if (agentName) bits.push(`<span class="agent" style="color:${this.agentColor(agentName)}">${esc(cap(agentName))}</span>`);
+    if (time) bits.push(esc(fmtTime(time)));
+    if (time && timeCompleted && timeCompleted > time) bits.push(fmtDuration(timeCompleted - time));
+    if (finish && !ROUTINE_FINISH.has(finish)) bits.push("stopped: " + esc(finish));
+    return `<span class="logo sm" aria-hidden="true">${Terminal}</span><span class="name">${esc(name)}</span>` +
+      bits.map((b) => `<span class="sep">\u00B7</span>${b}`).join("");
+  }
+
+  /** Empty chat: greeting, starter prompts, recent chats and shortcuts. */
+  private renderWelcome(): HTMLElement {
+    const w = el("div", { className: "welcome" });
+    const agent = this.state.selectedAgent;
+    const m = this.state.selectedModel;
+    const modelName = m ? (m.includes("/") ? m.slice(m.indexOf("/") + 1) : m) : "";
+    const hero = el("div", { className: "hero" });
+    hero.innerHTML =
+      `<div class="hero-mark">${Terminal}</div>` +
+      `<h1>What should we build?</h1>` +
+      `<p>${[agent ? esc(cap(agent)) + " agent" : "", esc(modelName)].filter(Boolean).join(" \u00B7 ")}</p>`;
+    w.appendChild(hero);
+
+    const rel = this.activeFile ? this.relPath(this.activeFile) : "";
+    const fileName = rel ? rel.split("/").pop() || rel : "";
+    const mention = (text: string) => {
+      if (rel) this.mentionPaths.set(rel, this.activeFile);
+      this.fillInput(text);
+    };
+    const sugs = el("div", { className: "sugs" });
+    const sug = (icon: string, tone: string, title: string, sub: string, run: () => void) => {
+      const b = el("button", { className: "sug", type: "button" });
+      b.innerHTML = `<span class="sug-ic" style="--tone:${tone}">${icon}</span><span class="sug-title">${esc(title)}</span><span class="sug-sub trunc">${esc(sub)}</span>`;
+      b.onclick = run;
+      sugs.appendChild(b);
+    };
+    if (rel) sug(FileText, "var(--accent)", "Explain this file", fileName, () => mention(`Explain @${rel} `));
+    else sug(FileText, "var(--accent)", "Explain this project", "How the code fits together", () => this.fillInput("Give me an overview of this project and how its parts fit together."));
+    sug(Bug, "var(--del)", "Find bugs", "In uncommitted changes", () => this.fillInput("Look for bugs in my uncommitted changes."));
+    if (rel) sug(FlaskConical, "var(--add)", "Write tests", "For " + fileName, () => mention(`Write tests for @${rel} `));
+    else sug(FlaskConical, "var(--add)", "Write tests", "For recent changes", () => this.fillInput("Write tests for my recent changes."));
+    sug(Terminal, "var(--agent-plan)", "Set up project", "Runs /init", () => this.fillInput("/init"));
+    w.appendChild(sugs);
+
+    const recent = this.state.sessions.slice(0, 3);
+    if (recent.length) {
+      const sec = el("section", { className: "recent" });
+      const head = el("div", { className: "recent-hd" });
+      head.appendChild(el("span", { className: "label" }, [txt("Recent")]));
+      const all = el("button", { className: "link", type: "button" }, [txt("View all")]);
+      all.onclick = () => this.toggleHistory(true);
+      head.appendChild(all);
+      sec.appendChild(head);
+      for (const s of recent) {
+        const row = el("button", { className: "recent-row", type: "button" });
+        row.innerHTML = `<span class="recent-ic">${MessageSquare}</span><span class="trunc">${esc(s.title || "Untitled")}</span><span class="when">${esc(fmtTime(new Date(s.updated_at || s.created_at || 0).getTime()))}</span>`;
+        row.onclick = () => this.switchSession(s.id);
+        sec.appendChild(row);
+      }
+      w.appendChild(sec);
+    }
+    const hints = el("div", { className: "hints" });
+    hints.innerHTML = "<span><kbd>/</kbd>commands</span><span><kbd>@</kbd>files</span><span><kbd>Tab</kbd>agent</span><span><kbd>Ctrl F</kbd>find</span>";
+    w.appendChild(hints);
+    return w;
+  }
+
   private renderMessages(): void {
     const wasAtBottom = this.isAtBottom();
     const savedScrollTop = this.chatArea.scrollTop;
     this.searchMatches = [];
     this.searchActiveIdx = -1;
     this.chatArea.innerHTML = "";
-    // hide session list when viewing a session with messages
-    if (this.state.currentSessionId && this.state.messages.length) {
-      this.state.showSessions = false;
-      this.sessionsPanel.classList.add("hidden");
-    }
     if (!this.state.messages.length) {
       if (this.state.sessionLoading && this.state.currentSessionId) {
         const card = el("div", { className: "session-loading" });
@@ -1506,19 +1816,17 @@ class App {
       }
       if (this.sessionLoadError && this.state.currentSessionId) {
         const wrap = el("div", { className: "empty" }, [
-          txt("Could not load this session."),
+          el("div", { className: "empty-ic", innerHTML: AlertTriangle }),
+          el("strong", {}, [txt("Could not load this chat")]),
           el("div", { className: "cmd-hint" }, [txt(this.sessionLoadError.slice(0, 300))]),
         ]);
-        const retry = el("button", { className: "q-submit" }, [txt("Retry")]);
+        const retry = el("button", { className: "btn-primary", type: "button" }, [txt("Try again")]);
         retry.onclick = () => this.refreshSession();
         wrap.appendChild(retry);
         this.chatArea.appendChild(wrap);
         return;
       }
-      this.chatArea.appendChild(el("div", { className: "empty" }, [
-        txt("Start a conversation with OpenCode."),
-        el("div", { className: "cmd-hint" }, [txt("Type / for commands · Ctrl+F to search · Cmd ▼ for actions")]),
-      ]));
+      this.chatArea.appendChild(this.renderWelcome());
       return;
     }
     for (const msg of this.state.messages) this.appendMessageDOM(msg);
@@ -1563,13 +1871,6 @@ class App {
     if (!content && (!parts || !parts.length)) return;
     const div = el("div", { className: "msg " + role + " group" });
 
-    // avatar — per ai-chat-with-question.html design
-    const avatarWrap = el("div", { className: "avatar-wrap" });
-    const avatar = el("div", { className: "avatar" });
-    avatar.innerHTML = role === "user" ? User : Bot;
-    avatarWrap.appendChild(avatar);
-    div.appendChild(avatarWrap);
-
     // bubble-wrap (per ai-chat-with-question.html design)
     const bubbleWrap = el("div", { className: "bubble-wrap" });
     const bubble = el("div", { className: "bubble" });
@@ -1583,13 +1884,7 @@ class App {
       if (extra.length) userInfo += " <span class='time'>\u00B7 " + extra.join(" ") + "</span>";
       labelEl.innerHTML = userInfo;
     } else {
-      const name = model || "OpenCode";
-      const parts: string[] = [];
-      if (time) parts.push(fmtTime(time));
-      if (mode) parts.push(mode);
-      if (finish && finish !== "stop" && finish !== "tool-calls") parts.push("finish: " + finish);
-      const ts = parts.length ? " <span class='time'>\u00B7 " + parts.join(" \u00B7 ") + "</span>" : "";
-      labelEl.innerHTML = "<span class='name'>" + name + "</span>" + ts;
+      labelEl.innerHTML = this.assistantLabel(model || "", mode || agent || "", time, timeCompleted, finish);
     }
     bubble.appendChild(labelEl);
 
@@ -1641,16 +1936,14 @@ class App {
           durStr = ms < 1000 ? Math.round(ms) + "ms" : Math.round(ms / 1000) + "s";
         }
 
-        let icon = Wrench;
         let statusClass = "";
-        let spinClass = "";
-        if (stStatus === "running") { icon = Loader2; statusClass = " running"; spinClass = " spin"; }
-        else if (stStatus === "completed") { icon = CheckCircle; statusClass = " done"; }
-        else if (stStatus === "error") { icon = XCircle; statusClass = " error"; }
+        if (stStatus === "running") { statusClass = " running"; }
+        else if (stStatus === "completed") { statusClass = " done"; }
+        else if (stStatus === "error") { statusClass = " error"; }
 
         const tc = el("div", { className: "tool-call" + statusClass });
-        const nameLine = el("div", { className: "tool-name" });
-        nameLine.innerHTML = "<span class='" + spinClass + "'>" + icon + "</span> Tool: " + toolName + (durStr ? " \u00B7 " + durStr : "") + (callID ? " \u00B7 " + callID.slice(0, 12) : "");
+        const nameLine = el("div", { className: "tool-name", role: "button", tabindex: "0" });
+        if (callID) nameLine.title = "Call " + callID;
         tc.appendChild(nameLine);
 
         // Diff view: content directly, no Input:/Output:/Metadata: labels.
@@ -1702,12 +1995,19 @@ class App {
         if (meta && Object.keys(meta).length && toolName !== "read" && toolName !== "execute" && !metaFilesNorm.length) {
           details.appendChild(el("div", { className: "tool-input" }, [txt(truncateText(JSON.stringify(meta, null, 2), 2000))]));
         }
+        const headInput = ((part as any).input || (part as any).arguments || st?.input || {}) as Record<string, unknown>;
+        let adds = 0;
+        let dels = 0;
+        for (const f of metaFilesNorm) { adds += f.additions || 0; dels += f.deletions || 0; }
+        nameLine.innerHTML = toolRowHtml(toolHeadline(String(toolName), headInput, String(st?.output || "")), stStatus, durStr, adds, dels, details.children.length > 0);
         if (details.children.length) {
-          nameLine.onclick = () => { details.classList.toggle("hidden"); };
+          const toggle = () => { details.classList.toggle("hidden"); tc.classList.toggle("open", !details.classList.contains("hidden")); };
+          nameLine.onclick = toggle;
+          nameLine.onkeydown = (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); toggle(); } };
           nameLine.style.cursor = "pointer";
           tc.appendChild(details);
         }
-        bubble.appendChild(tc);
+        appendTool(bubble, tc);
       }
       if (part.type === "tool_result" || part.type === "tool-result") {
         const tr = el("div", { className: "tool-result" });
@@ -1736,40 +2036,30 @@ class App {
           const ms = end - start;
           if (ms >= 0) durStr = ms < 1000 ? Math.round(ms) + "ms" : Math.round(ms / 1000) + "s";
         }
-        let infoParts = ["Reasoned for " + (durStr || "...")];
-        if (pTokens?.input) infoParts.push("Input: " + pTokens.input + " tokens");
-        if (pTokens?.output) infoParts.push("Output: " + pTokens.output + " tokens");
-        hdrLeft.innerHTML = '<span class="icon">' + Lightbulb + '</span> <span class="reasoning-label">' + infoParts.join("  |  ") + '</span>';
+        void pTokens;
+        hdrLeft.innerHTML = '<span class="icon">' + Sparkles + '</span> <span class="reasoning-label">' + (durStr ? "Thought for " + durStr : "Thought") + '</span>';
         hdr.appendChild(hdrLeft);
-        const chevron = el("span", { className: "reasoning-chevron open" });
-        chevron.innerHTML = ChevronDown;
+        const chevron = el("span", { className: "reasoning-chevron" });
+        chevron.innerHTML = ChevronRight;
         hdr.appendChild(chevron);
+        hdr.setAttribute("role", "button");
+        hdr.setAttribute("tabindex", "0");
+        hdr.setAttribute("aria-expanded", "false");
+        hdr.onkeydown = (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); hdr.click(); } };
         const body = document.createElement("div");
-        body.className = "reasoning-body open";
+        body.className = "reasoning-body";
         body.appendChild(renderMarkdown(rt));
         hdr.onclick = () => {
           const open = body.classList.toggle("open");
           chevron.classList.toggle("open", open);
+          hdr.setAttribute("aria-expanded", String(open));
         };
         rc.append(hdr, body);
         bubble.appendChild(rc);
       }
-      if (part.type === "step-start") {
-        const snap = (part as any).snapshot as string | undefined;
-        const el_ = el("div", { className: "step-start" });
-        el_.innerHTML = Play + " Step started" + (snap ? " \u00B7 snapshot " + snap.slice(0, 8) : "");
-        bubble.appendChild(el_);
-      }
-      if (part.type === "step-finish") {
-        const sf = el("div", { className: "step-finish" });
-        const reason = (part as any).reason || "stop";
-        const tokens = (part as any).tokens as Record<string, unknown> | undefined;
-        const costV = (part as any).cost as number | undefined;
-        let info = "Step finished: " + reason;
-        if (tokens) info += " · " + tokensTotal(tokens) + " tokens";
-        if (costV) info += " · $" + costV;
-        sf.textContent = info;
-        bubble.appendChild(sf);
+      // Step markers are bookkeeping: only an unusual stop reason is worth showing.
+      if (part.type === "step-finish" && !ROUTINE_FINISH.has(String((part as any).reason || "stop"))) {
+        bubble.appendChild(el("div", { className: "step-finish" }, [txt("Stopped early: " + String((part as any).reason))]));
       }
       if (part.type === "patch") {
         const hash = (part as any).hash as string;
@@ -1791,12 +2081,6 @@ class App {
         hdr.style.cursor = "pointer";
         pc.append(hdr, body);
         bubble.appendChild(pc);
-      }
-      if (part.type === "snapshot") {
-        const snap = (part as any).snapshot as string;
-        const el_ = el("div", { className: "snapshot" });
-        el_.innerHTML = Camera + " Snapshot " + (snap ? snap.slice(0, 8) : "");
-        bubble.appendChild(el_);
       }
       if (part.type === "file") {
         const mime = (part as any).mime as string;
@@ -1856,64 +2140,44 @@ class App {
 
     bubbleWrap.appendChild(bubble);
 
-    // message actions (ai-chat-with-question.html line 259-268)
     const actions = el("div", { className: "msg-actions" });
-    // copy for both roles
-    const copyAct = el("button", { className: "msg-action", title: "Copy message" });
-    copyAct.innerHTML = Copy;
-    copyAct.onclick = () => {
-      const txt = content || (parts ? parts.map((p: any) => p.text || "").filter(Boolean).join("\n") : "") || "";
-      navigator.clipboard.writeText(txt).catch(() => {});
-    };
-    actions.appendChild(copyAct);
-    // revert only for user
+    actions.appendChild(iconBtn(Copy, "Copy message", () => {
+      const t = content || (parts ? parts.map((p: any) => p.text || "").filter(Boolean).join("\n") : "") || "";
+      navigator.clipboard.writeText(t).catch(() => {});
+    }, "msg-action"));
     if (role === "user") {
-      const revertAct = el("button", { className: "msg-action", title: "Revert" });
-      revertAct.innerHTML = RotateCcw;
-      revertAct.onclick = () => {
-        this.inputTextarea.value = content || "";
-        this.inputTextarea.focus();
-        this.inputTextarea.style.height = "auto";
-        this.inputTextarea.style.height = this.inputTextarea.scrollHeight + "px";
-      };
-      actions.appendChild(revertAct);
+      actions.appendChild(iconBtn(RotateCcw, "Edit and resend", () => this.fillInput(content || ""), "msg-action"));
     }
-    // fork only for assistant
     if (role === "assistant" && msgId) {
-      const forkAct = el("button", { className: "msg-action", title: "Fork from here" });
-      forkAct.innerHTML = GitBranch;
-      forkAct.onclick = () => {
+      actions.appendChild(iconBtn(GitFork, "Fork from here", () => {
         vscode.postMessage({ type: "fork-session", sessionId: this.state.currentSessionId, messageID: msgId });
-      };
-      actions.appendChild(forkAct);
+      }, "msg-action"));
+    }
+    if (role === "assistant") {
+      const used = msgTokens ? tokensTotal(msgTokens as unknown as Record<string, unknown>) : 0;
+      const bits: string[] = [];
+      if (used) bits.push(shortTokens(used) + " tokens");
+      if (cost) bits.push("$" + cost.toFixed(4));
+      if (bits.length) actions.appendChild(el("span", { className: "msg-usage" }, [txt(bits.join(" \u00B7 "))]));
     }
     bubbleWrap.appendChild(actions);
 
     div.appendChild(bubbleWrap);
-    const emptyMsg = this.chatArea.querySelector(".empty");
-    if (emptyMsg) emptyMsg.remove();
+    this.chatArea.querySelector(".empty, .welcome")?.remove();
     this.chatArea.appendChild(div);
   }
 
   private showThinking(): void {
     if (this.streamingMsgEl) return;
-    const emptyMsg = this.chatArea.querySelector(".empty");
-    if (emptyMsg) emptyMsg.remove();
-    const modelName = this.state.selectedModel || "OpenCode";
-    this.streamingMsgEl = el("div", { className: "msg assistant group animate-pulse" });
-    const avatarWrap = el("div", { className: "avatar-wrap" });
-    const avatar = el("div", { className: "avatar" });
-    avatar.innerHTML = Bot;
-    avatarWrap.appendChild(avatar);
-    this.streamingMsgEl.appendChild(avatarWrap);
+    this.chatArea.querySelector(".empty, .welcome")?.remove();
+    this.streamingMsgEl = el("div", { className: "msg assistant group" });
     const bubbleWrap = el("div", { className: "bubble-wrap" });
     const bubble = el("div", { className: "bubble" });
     const labelEl = el("div", { className: "role-label" });
-    labelEl.innerHTML = "<span class='name'>" + modelName + '</span> <span class="time">\u00B7 Just now</span>';
+    labelEl.innerHTML = this.assistantLabel(this.state.selectedModel, this.state.selectedAgent);
     bubble.appendChild(labelEl);
-    // thinking card per ai-chat-generation.html
-    const thinking = el("div", { className: "thinking-card" });
-    thinking.innerHTML = '<span class="spinner"></span> ' + modelName + ' is thinking...';
+    const thinking = el("div", { className: "thinking-card", role: "status" });
+    thinking.innerHTML = '<span class="spinner"></span><span class="shimmer">Thinking\u2026</span>';
     bubble.appendChild(thinking);
     // live parts container — holds reasoning, text, tool cards, step markers as they arrive
     const partsEl = el("div", { className: "streaming-parts" });
@@ -1987,10 +2251,10 @@ class App {
       const rc = el("div", { className: "reasoning streaming-reasoning" });
       const hdr = el("div", { className: "reasoning-header" });
       const hdrLeft = el("div", { className: "reasoning-header-left" });
-      hdrLeft.innerHTML = '<span class="icon">' + Lightbulb + '</span> <span>Reasoning…</span>';
+      hdrLeft.innerHTML = '<span class="icon">' + Sparkles + '</span> <span class="shimmer">Thinking\u2026</span>';
       hdr.appendChild(hdrLeft);
       const chevron = el("span", { className: "reasoning-chevron open" });
-      chevron.innerHTML = ChevronDown;
+      chevron.innerHTML = ChevronRight;
       hdr.appendChild(chevron);
       const body = el("div", { className: "reasoning-body open" });
       hdr.onclick = () => {
@@ -2012,8 +2276,10 @@ class App {
     if (partId && this.streamingToolEls.has(partId)) return;
     const tc = el("div", { className: "tool-call running" });
     if (partId) tc.dataset.partId = partId;
-    const nameLine = el("div", { className: "tool-name" });
-    nameLine.innerHTML = "<span class='spin'>" + Loader2 + "</span> Tool: " + (name || "tool") + (partId ? " \u00B7 " + partId.slice(0, 12) : "");
+    tc.dataset.tool = name || "tool";
+    tc.dataset.input = JSON.stringify(input || {});
+    const nameLine = el("div", { className: "tool-name", role: "button", tabindex: "0" });
+    nameLine.innerHTML = toolRowHtml(toolHeadline(name || "tool", (input || {}) as Record<string, unknown>), "running", "", 0, 0, !!input);
     tc.appendChild(nameLine);
     const details = el("div", { className: "tool-details hidden" });
     if (input) {
@@ -2021,11 +2287,11 @@ class App {
       details.appendChild(el("div", { className: "tool-input" + shellCls }, [txt(summarizeToolInput(String(name || "tool"), (input || {}) as Record<string, unknown>))]));
     }
     if (details.children.length) {
-      nameLine.onclick = () => { details.classList.toggle("hidden"); };
+      nameLine.onclick = () => { details.classList.toggle("hidden"); tc.classList.toggle("open", !details.classList.contains("hidden")); };
       nameLine.style.cursor = "pointer";
       tc.appendChild(details);
     }
-    this.streamingPartsEl!.appendChild(tc);
+    appendTool(this.streamingPartsEl!, tc);
     if (partId) this.streamingToolEls.set(partId, tc);
     // when new tool starts, finalize any open text/reasoning blocks so next deltas create fresh ones
     this.streamingTextEl = null;
@@ -2036,24 +2302,27 @@ class App {
   private appendStreamingToolResult(partId: string, output: string, isError: boolean, name: string, metadata?: Record<string, unknown>): void {
     this.ensureStreamingParts();
     let tc = partId ? this.streamingToolEls.get(partId) : undefined;
+    const entriesForStat = normalizePatchFiles((metadata as any)?.files).filter((e) => !isHiddenArtifactPath(e.file));
+    let adds = 0;
+    let dels = 0;
+    for (const f of entriesForStat) { adds += f.additions || 0; dels += f.deletions || 0; }
+    const status = isError ? "error" : "completed";
     if (!tc) {
-      // unknown tool — render a standalone card
+      // unknown tool — render a standalone row
       tc = el("div", { className: "tool-call" + (isError ? " error" : " done") });
-      const nameLine = el("div", { className: "tool-name" });
-      nameLine.innerHTML = "<span>" + (isError ? XCircle : CheckCircle) + "</span> Tool: " + (name || "tool");
+      const nameLine = el("div", { className: "tool-name", role: "button", tabindex: "0" });
+      nameLine.innerHTML = toolRowHtml(toolHeadline(name || "tool", {}, output), status, "", adds, dels, !!output);
       tc.appendChild(nameLine);
-      this.streamingPartsEl!.appendChild(tc);
+      appendTool(this.streamingPartsEl!, tc);
       if (partId) this.streamingToolEls.set(partId, tc);
     } else {
       tc.classList.remove("running");
       tc.classList.add(isError ? "error" : "done");
       const nameLine = tc.querySelector(".tool-name") as HTMLElement | null;
       if (nameLine) {
-        const span = nameLine.querySelector("span");
-        if (span) {
-          span.classList.remove("spin");
-          span.innerHTML = isError ? XCircle : CheckCircle;
-        }
+        let inp: Record<string, unknown> = {};
+        try { inp = JSON.parse(tc.dataset.input || "{}"); } catch {}
+        nameLine.innerHTML = toolRowHtml(toolHeadline(tc.dataset.tool || name || "tool", inp, output), status, "", adds, dels, true);
       }
     }
     if (output) {
@@ -2061,8 +2330,9 @@ class App {
       if (!details) {
         details = el("div", { className: "tool-details hidden" });
         const nameLine = tc.querySelector(".tool-name") as HTMLElement | null;
+        const tcRef = tc;
         if (nameLine) {
-          nameLine.onclick = () => { details!.classList.toggle("hidden"); };
+          nameLine.onclick = () => { details!.classList.toggle("hidden"); tcRef.classList.toggle("open", !details!.classList.contains("hidden")); };
           nameLine.style.cursor = "pointer";
         }
         tc.appendChild(details);
@@ -2101,19 +2371,12 @@ class App {
       this.streamingSeenPartIds.add(partId);
     }
     let card: HTMLElement | null = null;
-    if (type === "step-start") {
-      const snap = (part as any).snapshot as string | undefined;
-      card = el("div", { className: "step-start" });
-      card.innerHTML = Play + " Step started" + (snap ? " \u00B7 snapshot " + snap.slice(0, 8) : "");
+    if (type === "step-start" || type === "snapshot") {
+      return;
     } else if (type === "step-finish") {
-      const reason = (part as any).reason || "stop";
-      const tokens = (part as any).tokens as Record<string, unknown> | undefined;
-      const costV = (part as any).cost as number | undefined;
-      let info = "Step finished: " + reason;
-      if (tokens) info += " · " + tokensTotal(tokens) + " tokens";
-      if (costV) info += " · $" + costV;
-      card = el("div", { className: "step-finish" });
-      card.textContent = info;
+      const reason = String((part as any).reason || "stop");
+      if (ROUTINE_FINISH.has(reason)) { this.updateTokenDisplay(); return; }
+      card = el("div", { className: "step-finish" }, [txt("Stopped early: " + reason)]);
     } else if (type === "patch") {
       const hash = (part as any).hash as string;
       const entries = normalizePatchFiles((part as any).files).filter((e) => !isHiddenArtifactPath(e.file));
@@ -2133,10 +2396,6 @@ class App {
       hdr.onclick = () => { body.classList.toggle("hidden"); };
       hdr.style.cursor = "pointer";
       card.append(hdr, body);
-    } else if (type === "snapshot") {
-      const snap = (part as any).snapshot as string;
-      card = el("div", { className: "snapshot" });
-      card.innerHTML = Camera + " Snapshot " + (snap ? snap.slice(0, 8) : "");
     } else if (type === "agent") {
       const name = (part as any).name as string;
       card = el("div", { className: "agent-part" });
@@ -2488,8 +2747,8 @@ class App {
     this.updateRunningState();
     this.setStatus("busy", isSlash ? "Running command..." : "Waiting for response...");
     this.streamingMsgEl = null;
-    this.state.showSessions = false;
-    this.sessionsPanel.classList.add("hidden");
+    this.toggleHistory(false);
+    this.sendBtn.disabled = true;
     vscode.postMessage({
       type: "send-message",
       text: promptText,
@@ -2507,9 +2766,8 @@ class App {
     this.sessionCost = null;
     this.sessionLoadError = "";
     this.state.currentSessionId = null;
-    this.state.showSessions = true;
     this.state.isRunning = false;
-    this.sessionsPanel.classList.remove("hidden");
+    this.toggleHistory(false);
     this.state.messages = [];
     this.state.attachedFiles = [];
     this.renderFileChips();
@@ -2519,16 +2777,11 @@ class App {
     this.updateRunningState();
     this.setStatus("ready", "Ready");
     this.updateSessionStatus();
-    this.updateIoBtn();
+    this.updateHeader();
   }
 
   private updateSessionStatus(): void {
-    const s = this.state.sessions.find(x => x.id === this.state.currentSessionId);
-    this.statusSessionText = s ? (s.title || s.slug || "") : "";
-    const base = this.statusText.textContent || "";
-    const sepIdx = base.indexOf("\u00B7");
-    const clean = sepIdx > 0 ? base.slice(0, sepIdx).trim() : base.trim();
-    this.statusText.textContent = clean + (this.statusSessionText ? " \u00B7 " + this.statusSessionText : "");
+    this.updateHeader();
   }
 
   private switchSession(id: string): void {
@@ -2536,15 +2789,14 @@ class App {
     this.sessionCost = null;
     this.sessionLoadError = "";
     this.state.currentSessionId = id;
-    this.state.showSessions = false;
-    this.sessionsPanel.classList.add("hidden");
+    this.toggleHistory(false);
     this.state.messages = [];
     this.state.sessionLoading = true;
     this.pendingSmoothScroll = true;
     this.setStatus("busy", "Loading...");
     this.updateSessionStatus();
     this.renderMessages();
-    this.updateIoBtn();
+    this.updateHeader();
     vscode.postMessage({ type: "load-messages", sessionId: id });
   }
 
@@ -2569,9 +2821,12 @@ class App {
   }
 
   private updateRunningState(): void {
-    this.sendBtn.style.display = this.state.isRunning ? "none" : "";
-    this.abortBtn.style.display = this.state.isRunning ? "" : "none";
-    this.inputTextarea.disabled = this.state.isRunning;
+    const running = this.state.isRunning;
+    this.sendBtn.style.display = running ? "none" : "";
+    this.abortBtn.style.display = running ? "" : "none";
+    this.inputTextarea.disabled = running;
+    this.inputTextarea.placeholder = running ? "Working\u2026 press Stop to interrupt" : "Ask anything \u00B7 / for commands, @ for files";
+    if (!running) this.sendBtn.disabled = !this.inputTextarea.value.trim();
   }
 
   private handleMessage(msg: Record<string, unknown>): void {
@@ -2596,17 +2851,23 @@ class App {
           console.log(`[webview] sessions: got ${this.state.sessions.length} sessions`);
           this.renderSessionList();
           this.updateSessionStatus();
+          if (!this.state.messages.length && !this.state.currentSessionId) this.renderMessages();
           break;
         case "models":
           this.state.models = msg.models as string[];
+          if (msg.meta && typeof msg.meta === "object") this.state.modelMeta = msg.meta as Record<string, ModelMeta>;
           if (this.state.models.length && (!this.state.selectedModel || !this.state.models.includes(this.state.selectedModel))) {
             this.state.selectedModel = this.state.models[0];
           }
+          this.state.selectedVariant = keepVariant(this.state.selectedVariant, this.state.modelMeta[this.state.selectedModel]?.variants);
           console.log(`[webview] models: got ${this.state.models.length} models, selected=${this.state.selectedModel}`);
           this.renderModels();
+          this.updateTokenDisplay();
           break;
         case "agents":
           this.state.agents = msg.agents as string[];
+          if (msg.meta && typeof msg.meta === "object") this.state.agentMeta = msg.meta as Record<string, AgentMeta>;
+          if (this.state.selectedAgent && this.state.agents.length && !this.state.agents.includes(this.state.selectedAgent)) this.state.selectedAgent = "";
           if (!this.state.selectedAgent && this.state.agents.includes("plan")) this.state.selectedAgent = "plan";
           console.log(`[webview] agents: got ${this.state.agents.length} agents`);
           this.renderAgents();
@@ -2614,7 +2875,7 @@ class App {
         case "session-loaded":
           this.state.currentSessionId = msg.sessionId as string;
           this.state.sessionLoading = false;
-          this.updateIoBtn();
+          this.updateHeader();
           {
             const sessionData = msg.session as Record<string, unknown> | undefined;
             if (sessionData) {
@@ -2763,7 +3024,7 @@ class App {
         case "session-id":
           console.log(`[webview] session-id: ${msg.sessionId}`);
           this.state.currentSessionId = msg.sessionId as string;
-          this.updateIoBtn();
+          this.updateHeader();
           break;
         case "aborted":
           console.log("[webview] aborted");
@@ -2801,6 +3062,8 @@ class App {
           if (fp !== this.activeFile) {
             this.activeFile = fp;
             this.renderFileChips();
+            // The welcome cards name the open file.
+            if (this.chatArea?.querySelector(".welcome")) this.renderMessages();
           }
           break;
         }
@@ -3085,41 +3348,33 @@ class App {
   }
 
   private renderModels(): void {
-    const pill = document.querySelector("[data-part='model-pill']");
-    if (pill) pill.innerHTML = "<span class='icon'>" + Settings + "</span> " + (this.state.selectedModel || "Model") + " <span class='arrow' style='font-size:8px'>" + ChevronDown + "</span>";
+    if (!this.modelPill) return;
+    const m = this.state.selectedModel;
+    const name = m ? (m.includes("/") ? m.slice(m.indexOf("/") + 1) : m) : "Choose model";
+    this.modelPill.innerHTML = `<span class="trunc">${esc(name)}</span>` + ChevronDown;
+    this.modelPill.title = m ? "Model: " + m : "Choose a model";
+    const variants = this.state.modelMeta[m]?.variants || [];
+    const v = this.state.selectedVariant;
+    this.variantPill.disabled = !variants.length;
+    this.variantPill.classList.toggle("icon", !v);
+    this.variantPill.innerHTML = Gauge + (v ? `<span>${esc(cap(v))}</span>` : "");
+    const label = variants.length ? "Effort: " + (v ? cap(v) : "Default") : "This model has no effort levels";
+    this.variantPill.title = label;
+    this.variantPill.setAttribute("aria-label", label);
+    if (this.popKind === "effort" && !variants.length) this.closePop();
   }
 
   private renderAgents(): void {
-    const seg = this.root.querySelector("[data-part='agent-segmented']");
-    if (!seg) return;
-    seg.innerHTML = "";
-    const defaultOrder = ["build", "plan", "compact"];
-    const ags = this.state.agents.length ? [...this.state.agents].sort((a, b) => {
-      const ia = defaultOrder.indexOf(a);
-      const ib = defaultOrder.indexOf(b);
-      if (ia !== -1 && ib !== -1) return ia - ib;
-      if (ia !== -1) return -1;
-      if (ib !== -1) return 1;
-      return 0;
-    }) : ["build", "plan", "review"];
-    if (!this.state.selectedAgent && ags.includes("plan")) this.state.selectedAgent = "plan";
-    for (const a of ags) {
-      const pill = el("button", { className: "shrink-0 flex items-center justify-center gap-1 text-label text-on-surface-variant bg-transparent border-none px-2.5 py-1 rounded cursor-pointer transition-all duration-150 whitespace-nowrap hover:text-on-surface" + (a === this.state.selectedAgent ? " active" : ""), "data-agent": a });
-      pill.textContent = a.charAt(0).toUpperCase() + a.slice(1);
-      pill.onclick = () => {
-        this.state.selectedAgent = a;
-        this.state.selectedVariant = "";
-        seg.querySelectorAll("[data-agent]").forEach(p => p.classList.remove("active"));
-        pill.classList.add("active");
-        const vp = document.querySelector("[data-part='variant-pill']");
-        if (vp) vp.innerHTML = "<span class='icon'>" + Settings + "</span> Balanced <span class='arrow' style='font-size:8px'>" + ChevronDown + "</span>";
-        this.variantPopup.querySelectorAll(".variant-opt").forEach(el => el.classList.remove("on"));
-      };
-      seg.appendChild(pill);
-    }
+    if (!this.agentChip) return;
+    const ags = this.sortedAgents();
+    if (!this.state.selectedAgent) this.state.selectedAgent = ags.includes("plan") ? "plan" : ags[0] || "";
+    const a = this.state.selectedAgent;
+    this.agentChip.innerHTML = `<span class="dot" style="background:${this.agentColor(a)}"></span><span>${esc(cap(a) || "Agent")}</span>` + ChevronDown;
+    this.agentChip.setAttribute("aria-label", "Agent: " + (a || "none"));
   }
 
   private renderFileChips(): void {
+    if (!this.fileChipsEl) return;
     this.fileChipsEl.innerHTML = "";
     const chips: { path: string; attached: boolean }[] = [];
     for (const f of this.state.attachedFiles) {
@@ -3132,15 +3387,12 @@ class App {
     this.fileChipsEl.classList.remove("hidden");
     for (const c of chips) {
       const name = c.path.split(/[\\/]/).pop() || c.path;
-      const chip = el("button", {
-        className: "inline-flex items-center gap-1 text-xs rounded-md px-2 py-0.5 cursor-pointer border transition-all duration-150 shrink-0" +
-          (c.attached ? " bg-primary-container/20 text-primary border-primary-container" : " bg-surface-container-low text-on-surface-variant border-outline-variant hover:border-primary hover:text-primary"),
-        title: c.path,
-      });
+      const chip = el("button", { className: "fchip" + (c.attached ? "" : " suggest"), type: "button" });
       chip.innerHTML = c.attached
-        ? File + " " + esc(name) + " " + X
-        : Plus + " " + esc(name) + ' <span class="opacity-60">current file</span>';
-      chip.title = c.attached ? c.path + " — click to remove" : c.path + " — click to attach";
+        ? `<span class="fchip-ic">${File}</span><span class="trunc">${esc(name)}</span><span class="fchip-x">${X}</span>`
+        : `<span class="fchip-ic">${Plus}</span><span class="trunc">${esc(name)}</span><span class="muted">current file</span>`;
+      chip.title = c.attached ? c.path + " \u2014 click to remove" : c.path + " \u2014 click to attach";
+      chip.setAttribute("aria-label", c.attached ? "Remove " + name : "Attach current file " + name);
       chip.onclick = () => this.toggleFileAttachment(c.path);
       this.fileChipsEl.appendChild(chip);
     }
@@ -3281,14 +3533,14 @@ class App {
       }
     });
     document.addEventListener("click", (e) => {
-      if (!this.modelPill || !this.modelPopup) return;
-      if (!this.modelPill.contains(e.target as Node) && !this.modelPopup.contains(e.target as Node))
-        this.modelPopup.style.display = "none";
+      const t = e.target as Node;
+      if (this.popKind && this.popEl && !this.popEl.contains(t)) this.closePop();
+      if (this.menuEl && !this.menuEl.classList.contains("hidden") && !this.menuEl.contains(t) && !this.menuBtn.contains(t)) this.toggleMenu(false);
     });
-    document.addEventListener("click", (e) => {
-      if (!this.variantPill || !this.variantPopup) return;
-      if (!this.variantPill.contains(e.target as Node) && !this.variantPopup.contains(e.target as Node))
-        this.variantPopup.style.display = "none";
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      if (this.menuEl && !this.menuEl.classList.contains("hidden")) { this.toggleMenu(false); this.menuBtn.focus(); }
+      if (this.popKind) { this.closePop(); this.inputTextarea?.focus(); }
     });
     document.addEventListener("click", (e) => {
       if (!this.inputTextarea || !this.atMenuEl || !this.slashMenuEl) return;

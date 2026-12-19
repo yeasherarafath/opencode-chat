@@ -6,7 +6,7 @@ import * as os from "os";
 import spawn_ from "cross-spawn";
 import { JsonLogger } from "./JsonLogger";
 import { V2Api, convertAssistant, convertMessages, resolvePendingInteractions, sessionToV1, toolOutputText } from "./OpenCodeV2";
-import { filterReasoningParts, messageSig, shouldEmitReasoningEnded } from "./ReasoningUtils";
+import { filterReasoningParts, messageSig, shouldEmitReasoningEnded, modelMetaFrom, agentMetaFrom, type ModelMeta, type AgentMeta } from "./ReasoningUtils";
 const spawn: (cmd: string, args: string[], opts?: any) => any = spawn_ as any;
 
 interface Session {
@@ -129,6 +129,10 @@ export class OpenCodeCli {
   private cwd = "";
   private modelsCache: { data: string[]; ts: number } | null = null;
   private agentsCache: { data: string[]; ts: number } | null = null;
+  /** Per-model effort levels and context size, filled by listModels(). */
+  private modelMeta: Record<string, ModelMeta> = {};
+  /** Description and colour of each agent listAgents() returned. */
+  private agentMeta: Record<string, AgentMeta> = {};
   private readonly CACHE_TTL = 60000;
   private startingPromise: Promise<boolean> | null = null;
   // Server API generation: 1 = legacy REST (SDK), 2 = opencode v2 `/api/*`.
@@ -761,6 +765,16 @@ export class OpenCodeCli {
     }
   }
 
+  /** Effort levels and context size per "provider/model" id, from the last listModels(). */
+  getModelMeta(): Record<string, ModelMeta> {
+    return this.modelMeta;
+  }
+
+  /** Description and colour per agent name, from the last listAgents(). */
+  getAgentMeta(): Record<string, AgentMeta> {
+    return this.agentMeta;
+  }
+
   async listModels(forceRefresh = false): Promise<string[]> {
     try {
       if (!forceRefresh && this.modelsCache && Date.now() - this.modelsCache.ts < this.CACHE_TTL) {
@@ -769,9 +783,10 @@ export class OpenCodeCli {
       if (!this.client && !this.v2) { this.log("listModels: client is null, attempting reconnect..."); try { await this.ensureServerHealthy(); } catch {} if (!this.client && !this.v2) return []; }
       if (this.v2) {
         const res = await this.v2.request<{ data: any[] }>("GET", "/api/model");
-        const models = (res.data ?? [])
-          .filter((m) => m.enabled !== false && m.status !== "deprecated")
-          .map((m) => `${m.providerID}/${m.id}`);
+        const enabled = (res.data ?? []).filter((m) => m.enabled !== false && m.status !== "deprecated");
+        const models = enabled.map((m) => `${m.providerID}/${m.id}`);
+        this.modelMeta = {};
+        for (const m of enabled) this.modelMeta[`${m.providerID}/${m.id}`] = modelMetaFrom(m);
         this.log(`listModels: v2 returning ${models.length} models`);
         this.modelsCache = { data: models, ts: Date.now() };
         return models;
@@ -800,6 +815,7 @@ export class OpenCodeCli {
       const providers: any[] = Array.isArray(data) ? data : (data.providers ?? []);
       this.log(`listModels: ${providers.length} providers`);
       const models: string[] = [];
+      this.modelMeta = {};
       for (const provider of providers) {
         const m = provider.models;
         if (m && typeof m === "object") {
@@ -807,6 +823,7 @@ export class OpenCodeCli {
             const model = m[key];
             if (model && model.id) {
               models.push(`${provider.id}/${model.id}`);
+              this.modelMeta[`${provider.id}/${model.id}`] = modelMetaFrom(model);
             }
           }
         } else {
@@ -867,14 +884,21 @@ export class OpenCodeCli {
       }
       if (this.v2) {
         const res = await this.v2.request<{ data: any[] }>("GET", "/api/agent");
-        const names = (res.data ?? []).filter((a) => !a.hidden && a.mode !== "subagent").map((a) => a.id as string);
+        const visible = (res.data ?? []).filter((a) => !a.hidden && a.mode !== "subagent");
+        const names = visible.map((a) => a.id as string);
+        this.agentMeta = {};
+        for (const a of visible) this.agentMeta[a.id] = agentMetaFrom(a);
         this.agentsCache = { data: names, ts: Date.now() };
         return names;
       }
       if (!this.client) { this.log("listAgents: client is null"); return []; }
       const result = await this.client.app.agents();
-      const agents = result.data ?? [];
+      // Subagents and hidden agents (compaction, title, summary) are run by
+      // the server itself, never picked by the user.
+      const agents = ((result.data ?? []) as any[]).filter((a) => !a.hidden && a.mode !== "subagent");
       const names = agents.map((a: { name: string }) => a.name);
+      this.agentMeta = {};
+      for (const a of agents) this.agentMeta[a.name] = agentMetaFrom(a);
       this.agentsCache = { data: names, ts: Date.now() };
       return names;
     } catch (e) {
@@ -977,7 +1001,10 @@ export class OpenCodeCli {
           parts,
           ...(model ? { model } : {}),
           ...(options.agent ? { agent: options.agent } : {}),
-        },
+          // Effort level. The server accepts it here even though the v1 SDK
+          // types predate the field.
+          ...(options.variant ? { variant: options.variant } : {}),
+        } as any,
       });
 
       let hasStarted = false;

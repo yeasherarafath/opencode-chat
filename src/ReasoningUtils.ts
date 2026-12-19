@@ -345,3 +345,102 @@ export function parseUnifiedDiff(patch: string | undefined | null, maxRows = 200
   const total = raw.length;
   return { rows, truncated: total > rows.length ? total - rows.length : 0 };
 }
+
+/** Effort levels (variants) and context size of one model. */
+export interface ModelMeta {
+  variants: string[];
+  context?: number;
+}
+
+/**
+ * Read effort levels and context size from a model as either API returns it.
+ * v2 lists variants as `[{ id, settings }]`; v1 keys them by name.
+ */
+export function modelMetaFrom(model: unknown): ModelMeta {
+  const m = (model || {}) as Record<string, any>;
+  let variants: string[] = [];
+  const raw = m.variants;
+  if (Array.isArray(raw)) {
+    variants = raw
+      .filter((v) => v && v.disabled !== true)
+      .map((v) => (typeof v === "string" ? v : String(v.id ?? v.name ?? "")))
+      .filter(Boolean);
+  } else if (raw && typeof raw === "object") {
+    variants = Object.keys(raw).filter((k) => !(raw[k] && raw[k].disabled === true));
+  }
+  const ctx = Number(m.limit?.context);
+  return { variants, ...(ctx > 0 ? { context: ctx } : {}) };
+}
+
+/** Description and colour of an agent the user can pick. */
+export interface AgentMeta {
+  description: string;
+  color?: string;
+}
+
+export function agentMetaFrom(agent: unknown): AgentMeta {
+  const a = (agent || {}) as Record<string, any>;
+  const description = typeof a.description === "string" ? a.description.trim() : "";
+  const color = typeof a.color === "string" && a.color ? a.color : undefined;
+  return { description, ...(color ? { color } : {}) };
+}
+
+/**
+ * The effort level to keep after switching models: the current one if the new
+ * model offers it, otherwise the model's default ("").
+ */
+export function keepVariant(current: string, available: string[] | undefined): string {
+  return current && available && available.includes(current) ? current : "";
+}
+
+/** One-line summary of a tool call for the compact tool row. */
+export interface ToolHeadline {
+  /** Past-tense verb: "Read", "Edited", "Ran"… */
+  verb: string;
+  /** What it acted on: a file name, pattern or command. */
+  target: string;
+  /** Quiet extra info, such as a line range or match count. */
+  detail: string;
+  /** Icon key the webview maps to an SVG. */
+  icon: "read" | "edit" | "search" | "shell" | "web" | "todo" | "tool";
+}
+
+function baseName(p: string): string {
+  const parts = p.replace(/\\/g, "/").split("/");
+  return parts[parts.length - 1] || p;
+}
+
+export function toolHeadline(tool: string, input: Record<string, unknown> | undefined | null, output = ""): ToolHeadline {
+  const inp = (input || {}) as Record<string, any>;
+  const file = String(inp.filePath || inp.path || inp.file || "");
+  const t = tool.toLowerCase();
+  if (t === "read") {
+    const off = typeof inp.offset === "number" ? inp.offset : undefined;
+    const lim = typeof inp.limit === "number" ? inp.limit : undefined;
+    const detail = off !== undefined ? `L${off}${lim ? "–" + (off + lim) : ""}` : "";
+    return { verb: "Read", target: baseName(file) || "file", detail, icon: "read" };
+  }
+  if (t === "edit" || t === "write" || t === "patch" || t === "multiedit") {
+    return { verb: t === "write" ? "Wrote" : "Edited", target: baseName(file) || "file", detail: "", icon: "edit" };
+  }
+  if (t === "grep" || t === "search" || t === "glob" || t === "list" || t === "ls") {
+    const pat = String(inp.pattern || inp.query || inp.path || "");
+    let detail = "";
+    const m = /(\d+)\s+(matches|match|files|file|results|result)/i.exec(output);
+    if (m) detail = `${m[1]} ${m[2].toLowerCase()}`;
+    const verb = t === "glob" ? "Found files" : t === "list" || t === "ls" ? "Listed" : "Searched";
+    return { verb, target: truncateText(pat, 60), detail, icon: "search" };
+  }
+  if (t === "bash" || t === "shell" || t === "execute") {
+    const cmd = String(inp.command || inp.code || "").split("\n").map((s) => s.trim()).find(Boolean) || "";
+    return { verb: "Ran", target: truncateText(cmd, 80), detail: "", icon: "shell" };
+  }
+  if (t === "webfetch" || t === "websearch" || t === "fetch") {
+    return { verb: t === "websearch" ? "Searched web" : "Fetched", target: truncateText(String(inp.url || inp.query || ""), 60), detail: "", icon: "web" };
+  }
+  if (t === "todowrite" || t === "todoread" || t === "todo") {
+    const todos = Array.isArray(inp.todos) ? inp.todos.length : 0;
+    return { verb: "Updated todos", target: "", detail: todos ? `${todos} items` : "", icon: "todo" };
+  }
+  return { verb: tool || "Tool", target: file ? baseName(file) : "", detail: "", icon: "tool" };
+}

@@ -2,6 +2,22 @@
 
 All notable changes to the OpenCode Chat extension are documented here.
 
+## [Unreleased]
+
+- Effort now works: the effort button lists only the levels the selected model supports (for example Low, High, Max) and sends the one you pick. Before, it offered one fixed list for every model, so most choices did nothing, and older opencode servers never received the setting at all.
+- The effort button is disabled for models that have no effort levels, and a level is kept when you switch to a model that also has it.
+- New welcome screen with starter prompts for the open file (explain, find bugs, write tests, `/init`), your three most recent chats and the main shortcuts.
+- Agent, model and effort now sit as small buttons in the message box. The agent picker shows each agent's description, and Tab in an empty message box switches agent.
+- The model picker groups models by provider, shows each model's context size and lists your recent models first.
+- A context meter next to Send shows how full the model's context window is.
+- Chat history opens as a full-height panel with search, arrow-key navigation and rename, diff, fork and delete on each chat.
+- Cleaner header: the open chat's name (click to rename), a Ready / Working status, and a `…` menu for export, import, reload, web GUI, providers and session info. The agent row and the bottom status bar are gone.
+- Tool calls show as one compact line each, such as "Read app.ts L1037–1117" or "Edited app.ts +4 −1", grouped together and expandable. "Step started" and "Step finished" lines are no longer shown.
+- Reasoning collapses into a "Thought for 4s" button once the reply is done. Token use and cost appear under each reply.
+- The `/` command menu is grouped (Session, Project, Tools) with icons.
+- Subagents and internal agents (explore, general, compaction) no longer appear as agents you can pick.
+- A "Latest" button appears when you scroll up in a long chat.
+
 ## [0.3.20] - 2026-11-08
 
 - The file you have open is now suggested above the message box as soon as you open the chat — before, it only appeared after switching tabs.
